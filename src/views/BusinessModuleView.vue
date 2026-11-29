@@ -8,7 +8,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vu
 import api from '@/services/api'
 import { useModulesStore } from '@/stores/modules'
 import { useAuthStore } from '@/stores/auth'
-import { contactsUi, contactIntegrationFields, contactAwareSnapshot, contactIntegrationLinks } from '@/modules/contacts/ui.js'
+import { moduleContributionIsAvailable, availableRelationFields, availableRelationLinks, relationAwareSnapshot, relationSourceIsAvailable } from '@/module-system/moduleContributions.mjs'
 import { moduleAvailabilitySignature } from '@/module-system/modulePolicy.mjs'
 import { connaissancesUi } from '@/modules/connaissances/ui.js'
 const KnowledgeArticleReader = defineAsyncComponent(connaissancesUi.loadReader)
@@ -21,21 +21,23 @@ const route = useRoute(), router = useRouter()
 const modules = useModulesStore(), auth = useAuthStore()
 const canReadKnowledge = computed(() => modules.allows('connaissances') && businessPermission(auth.user, 'connaissances'))
 const canCreateKnowledge = computed(() => modules.allows('connaissances') && businessPermission(auth.user, 'connaissances', 'create'))
-const contactsAvailable = computed(() => modules.allows(contactsUi.key) && businessPermission(auth.user, contactsUi.key))
+const relationAvailable = source => relationSourceIsAvailable(modules.context, source, auth.user)
 const activePage = ref(true)
-onActivated(() => { activePage.value = true; if (contactIntegrationRefreshPending && contactsAvailable.value) void refreshContactIntegration() })
+onActivated(() => { activePage.value = true; if (relationIntegrationRefreshPending) void refreshRelationIntegrations() })
 onDeactivated(() => { activePage.value = false })
 const definitions = ref([]), definition = ref(null), records = ref([]), record = ref(null), form = ref({})
 // Les contributions du catalogue disparaissent aussi sur la page transversale déjà ouverte.
-const visibleDefinitions = computed(() => definitions.value.filter(item => modules.allows(item.key)))
-const visibleFields = computed(() => contactIntegrationFields(definition.value?.fields || [], contactsAvailable.value))
-const visibleRelationLinks = computed(() => contactIntegrationLinks(record.value?.relation_links || {}, contactsAvailable.value))
+const visibleDefinitions = computed(() => definitions.value.filter(item => moduleContributionIsAvailable(modules.context, { moduleKey: item.key }, auth.user)))
+const knownRelationFields = ref([])
+const visibleColumns = computed(() => (businessColumns[key.value] || []).filter(([field]) => field !== 'client_label' || relationAvailable('clients')))
+const visibleFields = computed(() => availableRelationFields(definition.value?.fields || [], modules.context, auth.user))
+const visibleRelationLinks = computed(() => availableRelationLinks(record.value?.relation_links || {}, knownRelationFields.value, modules.context, auth.user))
 const loading = ref(false), saving = ref(false), error = ref(''), success = ref(''), tab = ref('fiche')
 const search = ref(''), status = ref(''), archives = ref(false), page = ref(1), lastPage = ref(1), total = ref(0)
 const choices = ref({}), lookupText = ref({}), productText = ref(''), products = ref([])
 const message = ref(''), requestId = ref(crypto.randomUUID()), messageId = ref(crypto.randomUUID())
 const portalDraft = ref('')
-const clean = ref(''), dirty = computed(() => clean.value && contactAwareSnapshot(form.value, contactsAvailable.value) !== contactAwareSnapshot(JSON.parse(clean.value), contactsAvailable.value))
+const clean = ref(''), dirty = computed(() => clean.value && relationAwareSnapshot(form.value, knownRelationFields.value, modules.context, auth.user) !== relationAwareSnapshot(JSON.parse(clean.value), knownRelationFields.value, modules.context, auth.user))
 const followup = ref(''), renewalEnd = ref(''), renewalReminder = ref('')
 const renewalDirty = computed(() => !!renewalEnd.value || !!renewalReminder.value)
 const shipment = ref(null), shipmentClean = ref(''), shipmentId = ref(crypto.randomUUID())
@@ -45,8 +47,8 @@ const lockedOrder = computed(() => key.value === 'commandes_clients' && record.v
 const editable = computed(() => !record.value?.archived_at && !record.value?.converted_to_quote && (record.value ? definition.value?.permissions.update : definition.value?.permissions.create))
 let sequence = 0
 let formScope = ''
-let contactIntegrationVersion = 0
-let contactIntegrationRefreshPending = false
+let relationIntegrationVersion = 0
+let relationIntegrationRefreshPending = false
 const lookupSequence = {}
 const statusText = value => ({ actif: 'Actif', inactif: 'Inactif', brouillon: 'Brouillon', confirmee: 'Confirmée', cloturee: 'Clôturée', annulee: 'Annulée', termine: 'Terminé', resilie: 'Résilié', planifie: 'Planifié', en_cours: 'En cours', annule: 'Annulé', ouvert: 'Ouvert', en_attente: 'En attente', resolu: 'Résolu', ferme: 'Fermé', publie: 'Publié', retire: 'Retiré', a_faire: 'À faire', terminee: 'Terminée' }[value] || value)
 const explain = e => Object.values(e.response?.data?.errors || {}).flat().join(' · ') || e.response?.data?.message || 'Chargement impossible. Réessayez.'
@@ -78,11 +80,12 @@ onBeforeRouteLeave(canLeave)
 onBeforeRouteUpdate(canLeave)
 const unload = e => { if (dirty.value || message.value.trim() || portalDraft.value || renewalDirty.value || shipmentDirty.value) { e.preventDefault(); e.returnValue = '' } }
 window.addEventListener('beforeunload', unload)
-onBeforeUnmount(() => { sequence++; contactIntegrationVersion++; window.removeEventListener('beforeunload', unload) })
+onBeforeUnmount(() => { sequence++; relationIntegrationVersion++; window.removeEventListener('beforeunload', unload) })
 
 async function load() {
   const scope = `${key.value}:${route.params.id || ''}`
-  const dormantContact = !contactsAvailable.value && key.value === 'sav' && formScope === scope && Object.prototype.hasOwnProperty.call(form.value, 'contact_id') ? { value: form.value.contact_id } : null
+  const dormantRelations = formScope === scope ? Object.fromEntries(knownRelationFields.value.filter(([field, , , source]) => !relationAvailable(source) && Object.prototype.hasOwnProperty.call(form.value, field)).map(([field]) => [field, form.value[field]])) : {}
+  if (formScope !== scope) knownRelationFields.value = []
   const current = ++sequence
   loading.value = true; error.value = ''; success.value = ''; clean.value = ''; message.value = ''; record.value = null; definition.value = null; choices.value = {}; lookupText.value = {}; tab.value = 'fiche'; products.value = []
   renewalEnd.value = ''; renewalReminder.value = ''; portalDraft.value = ''
@@ -94,6 +97,7 @@ async function load() {
     if (!key.value) return
     definition.value = catalog.find(d => d.key === key.value)
     if (!definition.value) throw new Error('Cette rubrique n’est pas autorisée pour votre compte.')
+    retainRelationFields(definition.value.fields)
     if (!detail.value) {
       search.value = String(route.query.q || ''); status.value = String(route.query.statut || ''); archives.value = route.query.archives === '1'
       page.value = Math.max(1, Number(route.query.page) || 1)
@@ -128,7 +132,7 @@ async function load() {
       form.value = structuredClone(data)
       clean.value = JSON.stringify(data)
       formScope = scope
-      if (dormantContact) form.value.contact_id = dormantContact.value
+      Object.assign(form.value, dormantRelations)
       for (const [field, , type, source] of visibleFields.value) {
         if (type === 'relation') await lookup(field, source, current)
       }
@@ -138,18 +142,19 @@ async function load() {
   finally { if (current === sequence) loading.value = false }
 }
 async function lookup(field, source, current = sequence) {
-  if (source === contactsUi.key && !contactsAvailable.value) return
+  if (!relationAvailable(source)) return
   const attempt = lookupSequence[field] = (lookupSequence[field] || 0) + 1
   try {
     const data = (await api.get(`/metier/${key.value}/options/${source}`, { params: { q: lookupText.value[field] || undefined, client_id: form.value.client_id || undefined } })).data.options
-    if (current === sequence && attempt === lookupSequence[field] && (source !== contactsUi.key || contactsAvailable.value)) choices.value[field] = data
+    if (current === sequence && attempt === lookupSequence[field] && relationAvailable(source)) choices.value[field] = data
   } catch (e) { if (current === sequence) error.value = explain(e) }
 }
 async function lookupProducts(current = sequence) {
+  if (!relationAvailable('produits')) { products.value = []; return }
   const attempt = lookupSequence.products = (lookupSequence.products || 0) + 1
   try {
     const data = (await api.get(`/metier/${key.value}/options/produits`, { params: { q: productText.value || undefined } })).data.options
-    if (current === sequence && attempt === lookupSequence.products) products.value = data
+    if (current === sequence && attempt === lookupSequence.products && relationAvailable('produits')) products.value = data
   } catch (e) { if (current === sequence) error.value = explain(e) }
 }
 function clientChanged() {
@@ -248,41 +253,54 @@ function eventDetails(event) {
 }
 watch(() => route.fullPath, load, { immediate: true })
 
-// Recharge uniquement les métadonnées et le rattachement Contact, sans remplacer les autres saisies.
-async function refreshContactIntegration() {
-  const version = ++contactIntegrationVersion, current = sequence
-  if (!contactsAvailable.value) {
-    contactIntegrationRefreshPending = false
-    for (const [field, , type, source] of definition.value?.fields || []) if (type === 'relation' && source === contactsUi.key) { lookupSequence[field] = (lookupSequence[field] || 0) + 1; choices.value[field] = [] }
-    return
+// Conserve les descriptions des relations masquées par une réponse OFF, sans conserver de données d'un autre dossier.
+function retainRelationFields(fields = []) {
+  const retained = new Map(knownRelationFields.value.map(field => [field[0], field]))
+  for (const field of fields) if (field[2] === 'relation') retained.set(field[0], field)
+  knownRelationFields.value = [...retained.values()]
+}
+
+// Recharge seulement les relations revenues et leurs métadonnées, en préservant toutes les autres saisies.
+async function refreshRelationIntegrations() {
+  const version = ++relationIntegrationVersion, current = sequence
+  for (const [field, , , source] of knownRelationFields.value) if (!relationAvailable(source)) {
+    lookupSequence[field] = (lookupSequence[field] || 0) + 1
+    choices.value[field] = []
   }
-  contactIntegrationRefreshPending = true
-  if (!activePage.value || loading.value || key.value !== 'sav' || !detail.value) return
+  if (!relationAvailable('produits')) { lookupSequence.products = (lookupSequence.products || 0) + 1; products.value = [] }
+  relationIntegrationRefreshPending = true
+  if (!activePage.value || loading.value || !key.value || !detail.value) return
   try {
     const catalog = (await api.get('/metier')).data.modules
-    const fresh = record.value ? (await api.get(`/metier/sav/${record.value.id}`)).data : null
-    if (version !== contactIntegrationVersion || current !== sequence || !contactsAvailable.value) return
+    const fresh = record.value ? (await api.get(`/metier/${key.value}/${record.value.id}`)).data : null
+    if (version !== relationIntegrationVersion || current !== sequence) return
     definition.value = catalog.find(item => item.key === key.value) || definition.value
     definitions.value = catalog
-    if (fresh) {
+    retainRelationFields(definition.value?.fields)
+    if (fresh && record.value) {
       const baseline = JSON.parse(clean.value || '{}')
-      if (Object.prototype.hasOwnProperty.call(fresh, 'contact_id')) {
-        if (!Object.prototype.hasOwnProperty.call(form.value, 'contact_id')) form.value.contact_id = fresh.contact_id
-        baseline.contact_id = fresh.contact_id
-        record.value.contact_id = fresh.contact_id
+      const labels = { ...record.value.relation_labels }, links = { ...record.value.relation_links }
+      for (const [field, , , source] of knownRelationFields.value) {
+        delete labels[field]; delete links[field]
+        if (!relationAvailable(source)) continue
+        if (Object.prototype.hasOwnProperty.call(fresh, field)) {
+          if (!Object.prototype.hasOwnProperty.call(form.value, field)) form.value[field] = fresh[field]
+          baseline[field] = fresh[field]
+          record.value[field] = fresh[field]
+        }
+        if (fresh.relation_labels?.[field]) labels[field] = fresh.relation_labels[field]
+        if (fresh.relation_links?.[field]) links[field] = fresh.relation_links[field]
       }
-      record.value.relation_labels = { ...record.value.relation_labels, contact_id: fresh.relation_labels?.contact_id }
-      const links = { ...record.value.relation_links }
-      delete links.contact_id
-      if (fresh.relation_links?.contact_id) links.contact_id = fresh.relation_links.contact_id
+      record.value.relation_labels = labels
       record.value.relation_links = links
       clean.value = JSON.stringify(baseline)
     }
-    for (const [field, , type, source] of visibleFields.value) if (type === 'relation' && source === contactsUi.key) await lookup(field, source, current)
-    if (version === contactIntegrationVersion && current === sequence) contactIntegrationRefreshPending = false
-  } catch (cause) { if (version === contactIntegrationVersion && current === sequence) error.value = explain(cause) }
+    for (const [field, , type, source] of visibleFields.value) if (type === 'relation') await lookup(field, source, current)
+    if (key.value === 'commandes_clients' && relationAvailable('produits')) await lookupProducts(current)
+    if (version === relationIntegrationVersion && current === sequence) relationIntegrationRefreshPending = false
+  } catch (cause) { if (version === relationIntegrationVersion && current === sequence) error.value = explain(cause) }
 }
-watch(contactsAvailable, () => { void refreshContactIntegration() })
+watch(() => JSON.stringify([moduleAvailabilitySignature(modules.context), knownRelationFields.value.map(([, , , source]) => [source, relationAvailable(source)])]), () => { void refreshRelationIntegrations() })
 
 // Recharge seulement le catalogue transversal actif lorsque le pilote réapparaît.
 watch(() => moduleAvailabilitySignature(modules.context), () => { if (activePage.value && !key.value) void load() })
@@ -315,8 +333,8 @@ usePageReactivation(() => { if (!detail.value) return load() })
         <RouterLink v-if="definition.permissions.create" :to="{ name: 'business-detail', params: { module: key, id: 'nouveau' }, query: route.query }" class="action">+ Nouvelle fiche</RouterLink>
       </form>
       <div class="max-h-[520px] overflow-auto" tabindex="0" aria-label="Liste des fiches"><table class="w-full text-left text-sm">
-        <thead class="sticky top-0 bg-cyan-50"><tr><th>Référence</th><th>Titre / nom</th><th v-for="[field, label] in businessColumns[key]" :key="field">{{ label }}</th><th>Statut</th><th>Action</th></tr></thead>
-        <tbody><tr v-for="item in records" :key="item.id"><td>{{ item.reference }}</td><td>{{ item.titre }}</td><td v-for="[field] in businessColumns[key]" :key="field">{{ item[field] ?? '—' }}</td><td>{{ item.portal_review_state === 'quoted' ? 'Transformée en devis' : statusText(item.statut) }}</td><td><RouterLink :to="{ name: 'business-detail', params: { module: key, id: item.id }, query: route.query }" class="font-semibold text-cyan-800 underline">Ouvrir</RouterLink></td></tr></tbody>
+        <thead class="sticky top-0 bg-cyan-50"><tr><th>Référence</th><th>Titre / nom</th><th v-for="[field, label] in visibleColumns" :key="field">{{ label }}</th><th>Statut</th><th>Action</th></tr></thead>
+        <tbody><tr v-for="item in records" :key="item.id"><td>{{ item.reference }}</td><td>{{ item.titre }}</td><td v-for="[field] in visibleColumns" :key="field">{{ item[field] ?? '—' }}</td><td>{{ item.portal_review_state === 'quoted' ? 'Transformée en devis' : statusText(item.statut) }}</td><td><RouterLink :to="{ name: 'business-detail', params: { module: key, id: item.id }, query: route.query }" class="font-semibold text-cyan-800 underline">Ouvrir</RouterLink></td></tr></tbody>
       </table><p v-if="!records.length" class="p-6">Aucune fiche trouvée.</p></div>
       <div class="mt-4 flex flex-wrap items-center justify-between gap-3"><span>{{ total }} fiche(s) · Page {{ page }} / {{ lastPage }}</span><div class="flex gap-2"><button :disabled="page <= 1" @click="filterList(page - 1)">Précédent</button><button :disabled="page >= lastPage" @click="filterList(page + 1)">Suivant</button></div></div>
     </section>
@@ -370,10 +388,10 @@ usePageReactivation(() => { if (!detail.value) return load() })
             </label>
           </div>
           <div v-show="tab === 'lines'" v-if="definition.children === 'lines'" class="space-y-3">
-            <div v-if="!lockedOrder" class="flex gap-2"><input v-model="productText" placeholder="Rechercher un produit du catalogue" aria-label="Recherche produit" @keydown.enter.prevent="lookupProducts()"><button type="button" @click="lookupProducts()">Chercher</button></div>
+            <div v-if="!lockedOrder && relationAvailable('produits')" class="flex gap-2"><input v-model="productText" placeholder="Rechercher un produit du catalogue" aria-label="Recherche produit" @keydown.enter.prevent="lookupProducts()"><button type="button" @click="lookupProducts()">Chercher</button></div>
             <fieldset v-for="(line, index) in form.lines" :key="index" :disabled="lockedOrder" class="grid gap-3 rounded-xl border border-cyan-200 bg-cyan-50 p-4 md:grid-cols-3">
               <legend>Ligne {{ index + 1 }}</legend>
-              <label>Produit (facultatif)<select v-model="line.produit_id" @change="applyCatalogProduct(line, products.find(p => Number(p.id) === Number(line.produit_id)))"><option :value="null">Ligne libre</option><option v-if="line.produit_id && !products.some(p => p.id === line.produit_id)" :value="line.produit_id">Produit #{{ line.produit_id }}</option><option v-for="p in products" :key="p.id" :value="p.id">{{ p.label }}</option></select></label>
+              <label v-if="relationAvailable('produits')">Produit (facultatif)<select v-model="line.produit_id" @change="applyCatalogProduct(line, products.find(p => Number(p.id) === Number(line.produit_id)))"><option :value="null">Ligne libre</option><option v-if="line.produit_id && !products.some(p => p.id === line.produit_id)" :value="line.produit_id">Produit #{{ line.produit_id }}</option><option v-for="p in products" :key="p.id" :value="p.id">{{ p.label }}</option></select></label>
               <label>Désignation *<input v-model="line.designation" maxlength="191"></label><label>Quantité *<input v-model="line.quantite" inputmode="decimal"></label><label>Prix unitaire HT *<input v-model="line.prix" inputmode="decimal"></label><label>TVA (%) *<input v-model="line.tva" inputmode="decimal"></label><button type="button" @click="form.lines.splice(index, 1)">Retirer la ligne</button>
             </fieldset>
             <button v-if="!lockedOrder" type="button" :disabled="form.lines.length >= 100" @click="form.lines.push({ produit_id: null, designation: '', quantite: '1', prix: '0', tva: '0' })">+ Ajouter une ligne</button>

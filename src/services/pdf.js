@@ -1,4 +1,7 @@
 import api from './api'
+import { useAuthStore } from '@/stores/auth'
+import { useModulesStore } from '@/stores/modules'
+import { downloadContributionForEndpoint, moduleContributionIsAvailable } from '@/module-system/moduleContributions.mjs'
 
 function filenameFromContentDisposition(contentDisposition) {
   if (!contentDisposition) return null
@@ -27,10 +30,16 @@ function normalizePdfFilename(filename) {
  */
 export async function ouvrirPDF(url, filename = 'document.pdf') {
   try {
+    const ensureAvailable = () => {
+      if (!moduleContributionIsAvailable(useModulesStore().context, downloadContributionForEndpoint(url, 'view'), useAuthStore().user)) throw new Error('Cette rubrique est désactivée ou inaccessible.')
+    }
+    ensureAvailable()
     const response = await api.get(url, {
       responseType: 'blob',
       headers: { Accept: 'application/pdf' },
     })
+
+    ensureAvailable()
 
     const disposition = response.headers?.['content-disposition']
     const finalFilename = normalizePdfFilename(filenameFromContentDisposition(disposition) || filename)

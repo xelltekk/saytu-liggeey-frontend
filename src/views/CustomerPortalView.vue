@@ -18,7 +18,8 @@
       <div class="conversation-heading"><span>Votre espace sécurisé</span><button class="secondary" :aria-expanded="showNotifications" @click="showNotifications = !showNotifications; loadNotifications()">🔔 Notifications ({{ notifications.unread }})</button></div>
       <section v-if="showNotifications" aria-label="Notifications"><p v-if="notificationError" role="alert">{{ notificationError }}</p><p v-if="!notifications.items.length">Aucune notification.</p><article v-for="n in notifications.items" :key="n.id"><button class="secondary" :disabled="busy" @click="openNotification(n)">{{ n.read_at ? '' : '● ' }}{{ n.title }}</button><small> {{ date(n.created_at) }}</small></article><small>Les 50 dernières notifications sont affichées.</small></section>
       <nav aria-label="Rubriques du portail"><button v-for="[key, label] in sections" :key="key" class="secondary" :aria-pressed="kind === key" :disabled="busy" @click="changeSection(key)">{{ label }}</button><button class="secondary" :disabled="busy" @click="logout">Déconnexion</button></nav>
-      <div class="section-heading"><div><p class="eyebrow">{{ account.client }}</p><h2>{{ sectionTitle }}</h2><p>{{ sectionDescription }}</p></div><span class="privacy-badge">Espace réservé à votre entreprise</span></div>
+      <p v-if="!sections.length" role="status" class="notice">Les rubriques de cet espace sont momentanément indisponibles. Votre session reste ouverte.</p>
+      <div v-if="sections.length" class="section-heading"><div><p class="eyebrow">{{ account.client }}</p><h2>{{ sectionTitle }}</h2><p>{{ sectionDescription }}</p></div><span class="privacy-badge">Espace réservé à votre entreprise</span></div>
       <section v-if="creating && !loading">
         <button class="app-back-button secondary" :disabled="busy" @click="cancelCreation"><span class="app-back-button__arrow" aria-hidden="true">←</span><span>Retour à la liste</span></button>
         <h2>{{ kind === 'tickets' ? 'Créer un ticket' : kind === 'prix' ? 'Demander un prix / devis' : 'Soumettre un bon de commande' }}</h2>
@@ -47,7 +48,7 @@
         <template v-if="kind === 'prix'"><p class="text">{{ selected.description }}</p><article v-for="(l, i) in selected.lines" :key="i">{{ l.designation }} · Quantité {{ l.quantite }}</article><p v-if="!selected.devis" class="notice">Votre demande est en cours de traitement. Le devis sera visible après son envoi par votre fournisseur.</p><article v-else><h3>Devis {{ selected.devis.numero }}</h3><p>Valable jusqu’au {{ selected.devis.date_validite }}</p><p>Total TTC : {{ selected.devis.total_ttc }} {{ selected.devis.devise }}</p></article></template>
         <template v-if="kind === 'contrats'"><p>Du {{ selected.date_debut }} au {{ selected.date_fin }}</p><p>Montant HT : {{ selected.montant }} {{ selected.devise }} · {{ selected.periodicite }}</p><p>Pour toute précision sur votre contrat, créez un ticket.</p></template>
         <button v-if="kind === 'prix' && selected.devis" class="secondary" :disabled="busy" @click="downloadQuote">Télécharger le devis PDF</button>
-        <section v-if="kind === 'commandes' && selected.quote_request_id" class="notice"><p>Votre demande a été transformée en devis. Consultez-le dans « Demandes de prix » dès son envoi par votre fournisseur.</p><button :disabled="busy" @click="openOrderQuote">Consulter le suivi du devis</button></section>
+        <section v-if="kind === 'commandes' && selected.quote_request_id && sectionAvailable('prix')" class="notice"><p>Votre demande a été transformée en devis. Consultez-le dans « Demandes de prix » dès son envoi par votre fournisseur.</p><button :disabled="busy" @click="openOrderQuote">Consulter le suivi du devis</button></section>
         <section v-if="kind === 'prix' && selected.devis" class="notice">
           <p>Statut du devis : {{ status(selected.devis.statut) }}</p>
           <template v-if="selected.devis.can_decide">
@@ -58,10 +59,10 @@
           </template>
           <p v-else-if="!selected.decision && selected.devis.statut === 'envoye'">Ce devis a expiré. Contactez votre fournisseur pour le renouveler.</p>
           <template v-if="selected.decision"><p>Décision enregistrée le {{ date(selected.decision.created_at) }} : {{ status(selected.decision.decision) }}</p><p class="text">{{ selected.decision.comment }}</p></template>
-          <button v-if="selected.order_id" class="secondary" :disabled="busy" @click="openQuoteOrder">Suivre la commande et les livraisons</button>
+          <button v-if="selected.order_id && sectionAvailable('commandes')" class="secondary" :disabled="busy" @click="openQuoteOrder">Suivre la commande et les livraisons</button>
         </section>
       </section>
-      <section v-else-if="!loading">
+      <section v-else-if="!loading && sectionAvailable(kind)">
         <form class="filters" @submit.prevent="load()"><label>Rechercher<input v-model.trim="search" maxlength="191" placeholder="Objet ou référence…" type="search" /></label><label v-if="kind !== 'connaissances'">Statut<select v-model="filterStatus"><option value="">Tous les statuts</option><option v-for="s in statusOptions" :key="s" :value="s">{{ status(s) }}</option></select></label><button :disabled="busy">Rechercher</button><button type="button" class="secondary" @click="resetFilters">Réinitialiser</button></form>
         <div class="list-summary"><span>{{ total }} résultat(s)</span><small>20 éléments par page</small></div>
         <button v-if="['tickets', 'commandes', 'prix'].includes(kind)" @click="start">{{ kind === 'tickets' ? '+ Nouveau ticket' : kind === 'prix' ? '+ Demande de prix' : '+ Bon de commande' }}</button>
@@ -77,6 +78,7 @@
 import { requestConfirmation as appConfirm } from '@/composables/useConfirm'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import axios from 'axios'
+import { portalSectionOwners, portalSectionIsAvailable, projectPortalNotifications } from '@/module-system/portalContributions.mjs'
 const allSections = [['tickets', 'Mes tickets'], ['prix', 'Demandes de prix'], ['commandes', 'Mes commandes'], ['contrats', 'Mes contrats'], ['connaissances', 'Base de connaissances']]
 const key = 'saytu_customer_portal_session'
 const api = axios.create({ baseURL: '/api/client-portal', headers: { Accept: 'application/json' } })
@@ -86,10 +88,13 @@ if (invitation.value) history.replaceState(null, '', location.pathname)
 const loading = ref(false), busy = ref(false), error = ref(''), notice = ref(''), kind = ref('tickets'), records = ref([]), selected = ref(null), creating = ref(false), page = ref(1), pages = ref(1)
 const form = ref({}), lines = ref([]), requestId = ref(''), replyText = ref(''), replyId = ref(crypto.randomUUID())
 const search = ref(''), filterStatus = ref(''), total = ref(0), refreshing = ref(false), lastSync = ref(''), syncError = ref('')
-const notifications = ref({ unread: 0, items: [] }), showNotifications = ref(false), notificationError = ref('')
+const rawNotifications = ref({ unread: 0, items: [] })
+const notifications = computed(() => projectPortalNotifications(account.value, rawNotifications.value))
+const showNotifications = ref(false), notificationError = ref('')
 // Le portail utilise uniquement les capacités de son propre compte, jamais le contexte privé ERP.
-const knowledgeAvailable = computed(() => account.value?.capabilities?.connaissances !== false)
-const sections = computed(() => allSections.filter(([section]) => section !== 'connaissances' || knowledgeAvailable.value))
+const sectionAvailable = section => portalSectionIsAvailable(account.value, section)
+const dormantDrafts = new Map()
+const sections = computed(() => allSections.filter(([section]) => sectionAvailable(section)))
 const sectionTitle = computed(() => sections.value.find(([value]) => value === kind.value)?.[1])
 const sectionDescription = computed(() => ({ prix: 'Décrivez vos besoins et recevez un devis de votre fournisseur.', tickets: 'Décrivez votre besoin et suivez les réponses de notre équipe.', commandes: 'Préparez vos demandes ; votre fournisseur les chiffre avant confirmation.', contrats: 'Retrouvez les contrats partagés avec votre entreprise.', connaissances: 'Consultez les guides et les réponses aux questions fréquentes.' }[kind.value]))
 const statusOptions = computed(() => ({ prix: ['recue', 'en_chiffrage'], tickets: ['ouvert', 'en_cours', 'en_attente', 'resolu', 'ferme'], commandes: ['brouillon', 'confirmee', 'cloturee', 'annulee'], contrats: ['actif', 'termine', 'resilie'] }[kind.value] || []))
@@ -99,25 +104,34 @@ const status = s => ({ envoye: 'Envoyé', accepte: 'Accepté', refuse: 'Refusé'
 // Une rubrique désactivée ne déconnecte pas le client de ses tickets et documents.
 function failed(e) {
   const data = e.response?.data
-  const disabledKnowledge = data?.code === 'MODULE_DISABLED' && data?.module === 'connaissances'
-  if (disabledKnowledge || (kind.value === 'connaissances' && !knowledgeAvailable.value && [403, 404].includes(e.response?.status))) {
-    applyPortalCapabilities({ capabilities: { connaissances: false } })
-    notice.value = 'La base de connaissances est momentanément indisponible.'
+  const disabledModule = data?.code === 'MODULE_DISABLED' && ['portail_clients', ...Object.values(portalSectionOwners)].includes(data?.module)
+  if (disabledModule || (!sectionAvailable(kind.value) && [403, 404].includes(e.response?.status))) {
+    applyPortalCapabilities({ capabilities: { [data?.module || portalSectionOwners[kind.value]]: false } })
+    notice.value = 'Cette rubrique est momentanément indisponible.'
     return
   }
   error.value = Object.values(data?.errors || {}).flat().join(' · ') || data?.message || 'Opération impossible. Réessayez.'
   if (kind.value === 'connaissances' && [403, 404].includes(e.response?.status)) { records.value = []; selected.value = null; void refreshPortalCapabilities() }
   if ([401, 402, 403].includes(e.response?.status)) { sequence++; account.value = null; selected.value = null; records.value = []; sessionStorage.removeItem(key) }
 }
-// Retire immédiatement la contribution et invalide les réponses encore en vol.
+// Un brouillon d'une rubrique devenue OFF reste uniquement en mémoire et retrouve sa rubrique après réactivation.
+function rememberDormantDraft() {
+  if (!(creating.value || replyText.value || selected.value?.draftComment || selected.value?.orderDraft)) return
+  dormantDrafts.set(kind.value, JSON.parse(JSON.stringify({ form: form.value, lines: lines.value, requestId: requestId.value,
+    replyText: replyText.value, replyId: replyId.value, selected: selected.value, creating: creating.value })))
+}
+
+// Retire toutes les contributions interdites sans déconnecter les autres rubriques du portail.
 function applyPortalCapabilities(data, reload = true) {
-  if (!account.value || typeof data.capabilities?.connaissances !== 'boolean') return
-  account.value.capabilities = { ...account.value.capabilities, connaissances: data.capabilities.connaissances }
-  if (!knowledgeAvailable.value && kind.value === 'connaissances') {
-    sequence++; kind.value = 'tickets'; records.value = []; selected.value = null; creating.value = false
-    search.value = ''; filterStatus.value = ''; total.value = 0; page.value = 1; pages.value = 1; loading.value = false
-    notice.value = 'La base de connaissances est momentanément indisponible.'
-    if (reload) void load()
+  if (!account.value || !data.capabilities) return
+  const accepted = Object.fromEntries(Object.entries(data.capabilities).filter(([key, value]) => ['portail_clients', ...Object.values(portalSectionOwners)].includes(key) && typeof value === 'boolean'))
+  account.value.capabilities = { ...account.value.capabilities, ...accepted }
+  if (!sectionAvailable(kind.value)) {
+    rememberDormantDraft()
+    sequence++; kind.value = sections.value[0]?.[0] || ''; records.value = []; selected.value = null; creating.value = false
+    replyText.value = ''; search.value = ''; filterStatus.value = ''; total.value = 0; page.value = 1; pages.value = 1; loading.value = false
+    notice.value = 'Cette rubrique est momentanément indisponible.'
+    if (reload && kind.value) void load()
   }
 }
 let capabilitiesLoading = false
@@ -132,24 +146,24 @@ async function refreshPortalCapabilities() {
 }
 async function run(fn) { if (busy.value) return; busy.value = true; error.value = ''; try { await fn() } catch (e) { failed(e) } finally { busy.value = false } }
 const activate = () => run(async () => { const { data } = await api.post('/activate', { token: invitation.value, password: password.value, password_confirmation: confirmation.value }); invitation.value = ''; password.value = ''; confirmation.value = ''; notice.value = data.message })
-const login = () => run(async () => { const { data } = await api.post('/login', { email: email.value, password: password.value }); sessionStorage.setItem(key, data.token); password.value = ''; notifications.value = { unread: 0, items: [] }; account.value = (await api.get('/me')).data; applyPortalCapabilities(account.value, false); notice.value = ''; await load(); await loadNotifications() })
-const logout = async () => { if (!await canLeave()) return; return run(async () => { try { await api.post('/logout') } finally { sequence++; account.value = null; selected.value = null; records.value = []; creating.value = false; replyText.value = ''; sessionStorage.removeItem(key) } }) }
-async function load(p = 1) { if (kind.value === 'connaissances' && !knowledgeAvailable.value) return; const version = ++sequence; loading.value = true; error.value = ''; try { const { data } = await api.get(`/${kind.value}`, { params: { page: p, q: search.value || undefined, statut: filterStatus.value || undefined } }); if (version === sequence) { records.value = data.data; page.value = data.current_page; pages.value = data.last_page; total.value = data.total } } catch (e) { if (version === sequence) failed(e) } finally { if (version === sequence) loading.value = false } }
+const login = () => run(async () => { const { data } = await api.post('/login', { email: email.value, password: password.value }); sessionStorage.setItem(key, data.token); password.value = ''; rawNotifications.value = { unread: 0, items: [] }; dormantDrafts.clear(); account.value = (await api.get('/me')).data; applyPortalCapabilities(account.value, false); notice.value = ''; await load(); await loadNotifications() })
+const logout = async () => { if (!await canLeave()) return; return run(async () => { try { await api.post('/logout') } finally { sequence++; account.value = null; selected.value = null; records.value = []; creating.value = false; replyText.value = ''; sessionStorage.removeItem(key); dormantDrafts.clear() } }) }
+async function load(p = 1) { if (!sectionAvailable(kind.value)) return; const version = ++sequence; loading.value = true; error.value = ''; try { const { data } = await api.get(`/${kind.value}`, { params: { page: p, q: search.value || undefined, statut: filterStatus.value || undefined } }); if (version === sequence) { records.value = data.data; page.value = data.current_page; pages.value = data.last_page; total.value = data.total } } catch (e) { if (version === sequence) failed(e) } finally { if (version === sequence) loading.value = false } }
 const canLeave = async () => !busy.value && (!(creating.value || replyText.value || selected.value?.draftComment || selected.value?.orderDraft) || await appConfirm('Quitter cette saisie sans envoyer ?'))
 async function cancelCreation() { if (await canLeave()) creating.value = false }
 async function back() { if (!await canLeave()) return; sequence++; selected.value = null; replyText.value = ''; load(page.value) }
 function resetFilters() { search.value = ''; filterStatus.value = ''; load() }
-async function changeSection(value) { if (value === 'connaissances' && !knowledgeAvailable.value) return; if (!await canLeave()) return; kind.value = value; creating.value = false; selected.value = null; replyText.value = ''; notice.value = ''; resetFilters() }
-function start() { form.value = { titre: '', description: '', priorite: 'normale' }; lines.value = [{ designation: '', quantite: 1 }]; requestId.value = crypto.randomUUID(); creating.value = true; notice.value = '' }
-const open = r => run(async () => { sequence++; selected.value = (await api.get(`/${kind.value}/${r.id}`)).data; replyText.value = ''; replyId.value = crypto.randomUUID(); lastSync.value = ''; syncError.value = '' })
-const submit = () => run(async () => { const payload = { ...form.value, request_id: requestId.value }; if (['commandes', 'prix'].includes(kind.value)) payload.lines = lines.value; const { data } = await api.post(`/${kind.value}`, payload); notice.value = data.message; creating.value = false; await load(); selected.value = (await api.get(`/${kind.value}/${data.id}`)).data })
+async function changeSection(value) { if (!sectionAvailable(value)) return; if (!await canLeave()) return; sequence++; kind.value = value; creating.value = false; selected.value = null; replyText.value = ''; notice.value = ''; search.value = ''; filterStatus.value = ''; const draft = dormantDrafts.get(value); if (draft) { form.value = draft.form; lines.value = draft.lines; requestId.value = draft.requestId; replyText.value = draft.replyText; replyId.value = draft.replyId; selected.value = draft.selected; creating.value = draft.creating; dormantDrafts.delete(value) } else await load() }
+function start() { if (!sectionAvailable(kind.value)) return; form.value = { titre: '', description: '', priorite: 'normale' }; lines.value = [{ designation: '', quantite: 1 }]; requestId.value = crypto.randomUUID(); creating.value = true; notice.value = '' }
+const open = r => run(async () => { if (!sectionAvailable(kind.value)) return; sequence++; selected.value = (await api.get(`/${kind.value}/${r.id}`)).data; replyText.value = ''; replyId.value = crypto.randomUUID(); lastSync.value = ''; syncError.value = '' })
+const submit = () => run(async () => { if (!sectionAvailable(kind.value)) return; const payload = { ...form.value, request_id: requestId.value }; if (['commandes', 'prix'].includes(kind.value)) payload.lines = lines.value; const { data } = await api.post(`/${kind.value}`, payload); notice.value = data.message; creating.value = false; await load(); selected.value = (await api.get(`/${kind.value}/${data.id}`)).data })
 let notificationsLoading = false
-async function loadNotifications() { if (!account.value || notificationsLoading || document.hidden) return; const identity = account.value; notificationsLoading = true; try { const { data } = await api.get('/notifications'); if (account.value === identity) { notifications.value = data; notificationError.value = '' } } catch { if (account.value === identity) notificationError.value = 'Notifications indisponibles. Réessayez.' } finally { notificationsLoading = false } }
-async function openNotification(n) { if (n.kind === 'connaissances' && !knowledgeAvailable.value) return; if (busy.value || !await canLeave()) return; await run(async () => { sequence++; kind.value = n.kind; selected.value = null; creating.value = false; replyText.value = ''; search.value = ''; filterStatus.value = ''; await load(); selected.value = (await api.get(`/${n.kind}/${n.record_id}`)).data; replyId.value = crypto.randomUUID(); await api.post(`/notifications/${n.id}/read`); showNotifications.value = false; await loadNotifications() }) }
-const downloadBL = d => run(async () => { const { data } = await api.get(`/commandes/${selected.value.id}/livraisons/${d.id}/pdf`, { responseType: 'blob' }); const url = URL.createObjectURL(data); const a = document.createElement('a'); a.href = url; a.download = `BL-${d.id}.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) })
-const downloadQuote = () => run(async () => { const { data } = await api.get(`/prix/${selected.value.id}/devis/pdf`, { responseType: 'blob' }); const url = URL.createObjectURL(data); const a = document.createElement('a'); a.href = url; a.download = `devis-${selected.value.id}.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) })
+async function loadNotifications() { if (!account.value || notificationsLoading || document.hidden) return; const identity = account.value; notificationsLoading = true; try { const { data } = await api.get('/notifications'); if (account.value === identity) { rawNotifications.value = data; notificationError.value = '' } } catch { if (account.value === identity) notificationError.value = 'Notifications indisponibles. Réessayez.' } finally { notificationsLoading = false } }
+async function openNotification(n) { if (!sectionAvailable(n.kind)) return; if (busy.value || !await canLeave()) return; await run(async () => { sequence++; kind.value = n.kind; selected.value = null; creating.value = false; replyText.value = ''; search.value = ''; filterStatus.value = ''; await load(); selected.value = (await api.get(`/${n.kind}/${n.record_id}`)).data; replyId.value = crypto.randomUUID(); await api.post(`/notifications/${n.id}/read`); showNotifications.value = false; await loadNotifications() }) }
+const downloadBL = d => run(async () => { if (!sectionAvailable('commandes')) return; const { data } = await api.get(`/commandes/${selected.value.id}/livraisons/${d.id}/pdf`, { responseType: 'blob' }); const url = URL.createObjectURL(data); const a = document.createElement('a'); a.href = url; a.download = `BL-${d.id}.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) })
+const downloadQuote = () => run(async () => { if (!sectionAvailable('prix')) return; const { data } = await api.get(`/prix/${selected.value.id}/devis/pdf`, { responseType: 'blob' }); const url = URL.createObjectURL(data); const a = document.createElement('a'); a.href = url; a.download = `devis-${selected.value.id}.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) })
 const decideQuote = async decision => {
-  if (busy.value || !selected.value?.devis?.can_decide) return
+  if (!sectionAvailable('prix') || busy.value || !selected.value?.devis?.can_decide) return
   if (!await appConfirm(`${decision === 'accepte' ? 'Accepter' : 'Refuser'} le devis ${selected.value.devis.numero} (${selected.value.devis.total_ttc} ${selected.value.devis.devise}) ? Cette décision sera transmise à votre fournisseur.`)) return
   return run(async () => {
     const row = selected.value
@@ -162,12 +176,12 @@ const decideQuote = async decision => {
     selected.value = (await api.get(`/prix/${row.id}`)).data
   })
 }
-const openQuoteOrder = async () => { if (!await canLeave()) return; return run(async () => { const id = selected.value.order_id; const { data } = await api.get(`/commandes/${id}`); sequence++; kind.value = 'commandes'; selected.value = data; search.value = ''; filterStatus.value = '' }) }
+const openQuoteOrder = async () => { if (!sectionAvailable('commandes')) return; if (!await canLeave()) return; return run(async () => { const id = selected.value.order_id; const { data } = await api.get(`/commandes/${id}`); sequence++; kind.value = 'commandes'; selected.value = data; search.value = ''; filterStatus.value = '' }) }
 const refreshOrder = () => run(async () => { const id = selected.value.id; selected.value = (await api.get(`/commandes/${id}`)).data; notice.value = 'Commande actualisée.' })
-const openOrderQuote = () => run(async () => { const id = selected.value.quote_request_id; if (!id) return; const { data } = await api.get(`/prix/${id}`); sequence++; kind.value = 'prix'; selected.value = data; search.value = ''; filterStatus.value = '' })
+const openOrderQuote = () => run(async () => { if (!sectionAvailable('prix')) return; const id = selected.value.quote_request_id; if (!id) return; const { data } = await api.get(`/prix/${id}`); sequence++; kind.value = 'prix'; selected.value = data; search.value = ''; filterStatus.value = '' })
 const reply = () => run(async () => { sequence++; selected.value = (await api.post(`/tickets/${selected.value.id}/messages`, { body: replyText.value, request_id: replyId.value })).data; replyText.value = ''; replyId.value = crypto.randomUUID(); syncError.value = ''; notice.value = 'Votre réponse a été envoyée.' })
 async function refreshTicket() {
-  if (!account.value || kind.value !== 'tickets' || !selected.value || busy.value || refreshing.value || document.hidden) return
+  if (!account.value || !sectionAvailable('tickets') || kind.value !== 'tickets' || !selected.value || busy.value || refreshing.value || document.hidden) return
   const id = selected.value.id, version = sequence
   refreshing.value = true
   try { const { data } = await api.get(`/tickets/${id}`); if (version === sequence && selected.value?.id === id) { selected.value = data; syncError.value = ''; lastSync.value = new Date().toLocaleTimeString('fr-FR') } }

@@ -31,7 +31,7 @@
           <option value="archive">Archivés</option>
         </select>
 
-        <button @click="exporterCSV" :disabled="exportLoading" class="btn-secondary whitespace-nowrap">
+        <button v-if="canContribute('clients', 'export')" @click="exporterCSV" :disabled="exportLoading" class="btn-secondary whitespace-nowrap">
           <span v-if="exportLoading">⏳</span>
           <span v-else>📥 CSV</span>
         </button>
@@ -163,10 +163,10 @@
                 <button @click="openClientFiche(client)" class="text-slate-700 hover:text-xelltekk-700 text-sm font-semibold mr-2">
                   Fiche
                 </button>
-                <button v-if="canSellTo(client)" @click="creerDevis(client)" class="text-emerald-600 hover:text-emerald-800 text-sm font-medium mr-2">
+                <button v-if="canSellTo(client) && canContribute('devis', 'create')" @click="creerDevis(client)" class="text-emerald-600 hover:text-emerald-800 text-sm font-medium mr-2">
                   + Devis
                 </button>
-                <button v-if="canSellTo(client)" @click="creerFacture(client)" class="text-blue-600 hover:text-blue-800 text-sm font-medium mr-2">
+                <button v-if="canSellTo(client) && canContribute('factures', 'create')" @click="creerFacture(client)" class="text-blue-600 hover:text-blue-800 text-sm font-medium mr-2">
                   + Facture
                 </button>
                 <EmailActionButtons
@@ -518,11 +518,15 @@ import { useCurrency } from '@/composables/useCurrency'
 import { ouvrirPDF } from '@/services/pdf'
 import { buildEmailDraft } from '@/utils/emailComposer'
 import { hasAnyRole } from '@/utils/access'
+import { useModulesStore } from '@/stores/modules'
+import { moduleContributionIsAvailable } from '@/module-system/moduleContributions.mjs'
 
 const toast = useToast()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const modules = useModulesStore()
+const canContribute = (key, action = 'view') => moduleContributionIsAvailable(modules.context, { moduleKey: key, permission: `${key}.${action}` }, auth.user)
 const isAdmin = computed(() => hasAnyRole(auth.user, ['admin', 'gerant']))
 const canViewPaymentReceipts = computed(() => hasAnyRole(auth.user, ['admin', 'gerant', 'comptable', 'caissier']))
 const { amountNoteText, formatMoney } = useCurrency()

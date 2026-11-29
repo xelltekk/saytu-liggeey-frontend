@@ -142,10 +142,13 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
+import { useModulesStore } from '@/stores/modules'
+import { moduleAvailabilitySignature, moduleSessionIdentity } from '@/module-system/modulePolicy.mjs'
+import { contributionContextSignature, moduleContributionIsAvailable } from '@/module-system/moduleContributions.mjs'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -154,52 +157,62 @@ const emit = defineEmits(['update:modelValue'])
 
 const router = useRouter()
 const auth = useAuthStore()
+const modules = useModulesStore()
 const inputRef = ref(null)
 const query = ref('')
 const loading = ref(false)
 const selection = ref(0)
 const resultats = ref(emptyResults())
-const recentItems = ref([])
+const storedRecentItems = ref([])
+// Les récents désactivés restent mémorisés mais cessent immédiatement de contribuer à la recherche.
+const recentItems = computed(() => storedRecentItems.value.filter(item => destinationAvailable(item.route)))
+// Résout les noms de routes avec le routeur local, jamais avec une URL de composant fournie à distance.
+function destinationAvailable(destination, permission) {
+  try { return moduleContributionIsAvailable(modules.context, { path: router.resolve(destination).path, permission }, auth.user) }
+  catch { return false }
+}
 
 const recentStorageKey = computed(() => {
-  const userId = auth.user?.id || auth.user?.email || 'default'
+  const userId = moduleSessionIdentity(auth.user) || 'default'
   return `saytu:command-palette:recent:${userId}`
 })
 
 const quickActionsAll = [
-  { key: 'client-create', icon: '👥', label: 'Nouveau client', description: 'Créer une fiche client/prospect', roles: ['admin', 'gerant', 'commercial'], route: { name: 'client-create' } },
-  { key: 'devis-create', icon: '📋', label: 'Nouveau devis', description: 'Préparer une proposition commerciale', roles: ['admin', 'gerant', 'commercial', 'comptable'], route: { name: 'devis-create' } },
-  { key: 'facture-create', icon: '🧾', label: 'Nouvelle facture', description: 'Créer une facture client', roles: ['admin', 'gerant', 'commercial', 'comptable'], route: { name: 'facture-create' } },
-  { key: 'caisse', icon: '💳', label: 'Ouvrir la caisse', description: 'Vente rapide et encaissement', roles: ['admin', 'gerant', 'comptable', 'caissier'], route: { name: 'caisse' } },
-  { key: 'produit-create', icon: '📦', label: 'Nouveau produit', description: 'Créer un produit, service ou pack', roles: ['admin', 'gerant', 'commercial', 'magasinier', 'comptable'], route: { name: 'produit-create' } },
-  { key: 'stock', icon: '🏷️', label: 'Stock', description: 'Consulter stocks, lots, alertes', roles: ['admin', 'gerant', 'magasinier', 'comptable'], route: { name: 'stock' } },
-  { key: 'achat-commande-create', icon: '🛒', label: 'Bon de commande', description: 'Créer un achat fournisseur', roles: ['admin', 'gerant', 'magasinier', 'comptable'], route: { name: 'achat-commande-create' } },
-  { key: 'pilotage', icon: '✨', label: 'Pilotage', description: 'Vue gérant et actions prioritaires', roles: ['admin', 'gerant'], route: { name: 'pilotage', query: { tab: 'gerant' } } },
+  { key: 'client-create', permission: 'clients.create', icon: '👥', label: 'Nouveau client', description: 'Créer une fiche client/prospect', roles: ['admin', 'gerant', 'commercial'], route: { name: 'client-create' } },
+  { key: 'devis-create', permission: 'devis.create', icon: '📋', label: 'Nouveau devis', description: 'Préparer une proposition commerciale', roles: ['admin', 'gerant', 'commercial', 'comptable'], route: { name: 'devis-create' } },
+  { key: 'facture-create', permission: 'factures.create', icon: '🧾', label: 'Nouvelle facture', description: 'Créer une facture client', roles: ['admin', 'gerant', 'commercial', 'comptable'], route: { name: 'facture-create' } },
+  { key: 'caisse', permission: 'caisse.view', icon: '💳', label: 'Ouvrir la caisse', description: 'Vente rapide et encaissement', roles: ['admin', 'gerant', 'comptable', 'caissier'], route: { name: 'caisse' } },
+  { key: 'produit-create', permission: 'produits.create', icon: '📦', label: 'Nouveau produit', description: 'Créer un produit, service ou pack', roles: ['admin', 'gerant', 'commercial', 'magasinier', 'comptable'], route: { name: 'produit-create' } },
+  { key: 'stock', permission: 'stock.view', icon: '🏷️', label: 'Stock', description: 'Consulter stocks, lots, alertes', roles: ['admin', 'gerant', 'magasinier', 'comptable'], route: { name: 'stock' } },
+  { key: 'achat-commande-create', permission: 'achats.create', icon: '🛒', label: 'Bon de commande', description: 'Créer un achat fournisseur', roles: ['admin', 'gerant', 'magasinier', 'comptable'], route: { name: 'achat-commande-create' } },
+  { key: 'pilotage', permission: 'pilotage.view', icon: '✨', label: 'Pilotage', description: 'Vue gérant et actions prioritaires', roles: ['admin', 'gerant'], route: { name: 'pilotage', query: { tab: 'gerant' } } },
 ]
 
 const quickActions = computed(() => {
   const role = auth.user?.base_role || auth.user?.role
-  return quickActionsAll.filter((action) => !action.roles || action.roles.includes(role))
+  return quickActionsAll.filter(action => (!action.roles || action.roles.includes(role)) && destinationAvailable(action.route, action.permission))
 })
 
-const sectionDefs = [
-  { key: 'clients', label: 'Clients', icon: '👥' },
-  { key: 'fournisseurs', label: 'Fournisseurs', icon: '🏢' },
-  { key: 'factures', label: 'Factures', icon: '🧾' },
-  { key: 'devis', label: 'Devis', icon: '📋' },
-  { key: 'produits', label: 'Produits', icon: '📦' },
-  { key: 'achats', label: 'Achats fournisseurs', icon: '🛒' },
-  { key: 'paiements', label: 'Paiements', icon: '💰' },
+const allSectionDefs = [
+  { key: 'clients', label: 'Clients', icon: '👥', moduleKey: 'clients' },
+  { key: 'fournisseurs', label: 'Fournisseurs', icon: '🏢', moduleKey: 'clients' },
+  { key: 'factures', moduleKey: 'factures', label: 'Factures', icon: '🧾' },
+  { key: 'devis', moduleKey: 'devis', label: 'Devis', icon: '📋' },
+  { key: 'produits', moduleKey: 'produits', label: 'Produits', icon: '📦' },
+  { key: 'achats', moduleKey: 'achats', label: 'Achats fournisseurs', icon: '🛒' },
+  { key: 'paiements', moduleKey: 'paiements', label: 'Paiements', icon: '💰' },
 ]
 
-const totalResultats = computed(() => sectionDefs.reduce((total, section) => total + (resultats.value[section.key]?.length || 0), 0))
+const sectionDefs = computed(() => allSectionDefs.filter(section => moduleContributionIsAvailable(modules.context, section, auth.user)))
+
+const totalResultats = computed(() => sectionsWithResults.value.reduce((total, section) => total + section.items.length, 0))
 
 const sectionsWithResults = computed(() => {
   let offset = 0
 
-  return sectionDefs
+  return sectionDefs.value
     .map((section) => {
-      const rows = resultats.value[section.key] || []
+      const rows = (resultats.value[section.key] || []).filter(item => destinationAvailable(resultRoute(section.key, item)))
       const items = rows.map((item, localIndex) => ({
         section,
         item,
@@ -225,8 +238,10 @@ const itemsFlat = computed(() => {
 })
 
 let searchTimer = null
+let searchSequence = 0
 watch(query, (value) => {
   selection.value = 0
+  searchSequence++
   clearTimeout(searchTimer)
 
   if (value.trim().length < 2) {
@@ -246,17 +261,29 @@ watch(() => props.modelValue, (value) => {
 })
 
 async function rechercher(search) {
+  const current = ++searchSequence
   loading.value = true
   try {
     const { data } = await api.get('/recherche-globale', { params: { q: search } })
-    resultats.value = { ...emptyResults(), ...data }
+    if (current === searchSequence) resultats.value = { ...emptyResults(), ...data }
   } catch (error) {
     console.error('Erreur recherche', error)
-    resultats.value = emptyResults()
+    if (current === searchSequence) resultats.value = emptyResults()
   } finally {
-    loading.value = false
+    if (current === searchSequence) loading.value = false
   }
 }
+
+
+// Une nouvelle société ou une bascule invalide les réponses et remet la sélection dans la liste visible.
+watch([() => moduleSessionIdentity(auth.user), () => contributionContextSignature(modules.context, auth.user)], (current, previous) => {
+  searchSequence++
+  selection.value = 0
+  loading.value = false
+  if (current[0] !== previous?.[0]) { resultats.value = emptyResults(); storedRecentItems.value = []; loadRecentItems() }
+  if (props.modelValue && query.value.trim().length >= 2) void rechercher(query.value.trim())
+})
+onBeforeUnmount(() => { searchSequence++; clearTimeout(searchTimer) })
 
 function moveSelection(delta) {
   const total = itemsFlat.value.length
@@ -286,6 +313,7 @@ function ouvrirSelection() {
 }
 
 function ouvrirQuickAction(action) {
+  if (!destinationAvailable(action.route)) return
   close(false)
   router.push(action.route)
 }
@@ -293,6 +321,7 @@ function ouvrirQuickAction(action) {
 function ouvrirResultat(entry) {
   const { section, item } = entry
   const destination = resultRoute(section.key, item)
+  if (!destinationAvailable(destination)) return
 
   saveRecentItem({
     key: `${section.key}:${item.type || 'item'}:${item.id}`,
@@ -324,7 +353,7 @@ function resultRoute(section, item) {
 }
 
 function ouvrirRecentItem(item) {
-  if (!item?.route) return
+  if (!item?.route || !destinationAvailable(item.route)) return
   close(false)
   router.push(item.route)
 }
@@ -333,9 +362,9 @@ function loadRecentItems() {
   try {
     const raw = window.localStorage.getItem(recentStorageKey.value)
     const parsed = raw ? JSON.parse(raw) : []
-    recentItems.value = Array.isArray(parsed) ? parsed.filter((item) => item?.route && item?.title).slice(0, 6) : []
+    storedRecentItems.value = Array.isArray(parsed) ? parsed.filter((item) => item?.route && item?.title).slice(0, 6) : []
   } catch {
-    recentItems.value = []
+    storedRecentItems.value = []
   }
 }
 
@@ -353,10 +382,10 @@ function saveRecentItem(item) {
 
   const nextItems = [
     normalized,
-    ...recentItems.value.filter((recent) => recent.key !== normalized.key),
+    ...storedRecentItems.value.filter((recent) => recent.key !== normalized.key),
   ].slice(0, 6)
 
-  recentItems.value = nextItems
+  storedRecentItems.value = nextItems
 
   try {
     window.localStorage.setItem(recentStorageKey.value, JSON.stringify(nextItems))
@@ -366,7 +395,7 @@ function saveRecentItem(item) {
 }
 
 function clearRecentItems() {
-  recentItems.value = []
+  storedRecentItems.value = []
   try {
     window.localStorage.removeItem(recentStorageKey.value)
   } catch {
@@ -385,6 +414,8 @@ function close(reset = true) {
 }
 
 function resetState() {
+  searchSequence++
+  clearTimeout(searchTimer)
   query.value = ''
   resultats.value = emptyResults()
   selection.value = 0

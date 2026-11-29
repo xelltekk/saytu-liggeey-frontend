@@ -1,4 +1,7 @@
 import api from './api'
+import { useAuthStore } from '@/stores/auth'
+import { useModulesStore } from '@/stores/modules'
+import { downloadContributionForEndpoint, moduleContributionIsAvailable } from '@/module-system/moduleContributions.mjs'
 
 /**
  * Télécharge un fichier CSV depuis l'API.
@@ -7,10 +10,16 @@ import api from './api'
  * @param {string} nomDefaut - Nom de fichier par défaut
  */
 export async function telechargerCSV(url, params = {}, nomDefaut = 'export.csv') {
+  const ensureAvailable = () => {
+    if (!moduleContributionIsAvailable(useModulesStore().context, downloadContributionForEndpoint(url, 'export'), useAuthStore().user)) throw new Error('Cette rubrique est désactivée ou inaccessible.')
+  }
+  ensureAvailable()
   const response = await api.get(url, {
     params,
     responseType: 'blob',
   })
+
+  ensureAvailable()
 
   const blob = response.data instanceof Blob
     ? response.data

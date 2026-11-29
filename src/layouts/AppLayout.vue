@@ -352,7 +352,7 @@ import { activeBusinessModules, businessPermission, businessSections } from '@/u
 import { canUseSubscriberPortal, subscriberSections } from '@/utils/subscriberPortal'
 
 import ModuleRouteCache from '@/module-system/ModuleRouteCache.vue'
-import { projectDeclaredMenus, manifestManagedModuleKeys } from '@/module-system/menuRegistry.mjs'
+import { projectModuleMenus } from '@/module-system/menuRegistry.mjs'
 import { useModulesStore } from '@/stores/modules'
 import { mayManageModules, moduleSessionIdentity, moduleAvailabilitySignature } from '@/module-system/modulePolicy.mjs'
 import ToastContainer from '@/components/ToastContainer.vue'
@@ -709,12 +709,8 @@ const menuItems = computed(() => {
   const role = roleForAccess(auth.user)
   if (!role) return []
 
-  // Les manifestes ajoutent seulement des entrées connues ; les parcours historiques restent prioritaires.
-  const managed = new Set(manifestManagedModuleKeys(modules.context))
-  const historical = tousLesMenus.filter(item => !managed.has(item.businessKey))
-  const historicalPaths = new Set(historical.map(item => item.to))
-  const declared = projectDeclaredMenus(modules.context?.declared_menus).filter(item => !historicalPaths.has(item.to))
-  return [...historical, ...declared].filter(canAccessMenuItem)
+  // Chaque domaine migré fournit ses menus ; les domaines historiques gardent leurs règles actuelles.
+  return projectModuleMenus(tousLesMenus, modules.context).filter(canAccessMenuItem)
 })
 
 function canAccessMenuItem(item) {
@@ -727,6 +723,7 @@ function canAccessMenuItem(item) {
   if (item.xelltekkOnly && !isXelltekkAdmin()) return false
   if (item.tenantOnly && (!auth.user?.tenant || auth.user.tenant.is_platform)) return false
   if (!licenceAllowsMenuItem(item)) return false
+  if (item.manifestManaged) return role === 'admin' || directRole === 'admin' || userHasPermission(item.permission)
   if (item.businessKey) return businessPermission(auth.user, item.businessKey)
   if (role === 'admin' || directRole === 'admin') return true
   if (item.roles.includes(role) || item.roles.includes(directRole)) return true

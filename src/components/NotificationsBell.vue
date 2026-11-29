@@ -276,12 +276,17 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useNotificationsStore } from '@/stores/notifications'
+import { useAuthStore } from '@/stores/auth'
+import { useModulesStore } from '@/stores/modules'
+import { moduleSessionIdentity } from '@/module-system/modulePolicy.mjs'
+import { contributionContextSignature } from '@/module-system/moduleContributions.mjs'
 
 const router = useRouter()
 const store = useNotificationsStore()
+const auth = useAuthStore(), modules = useModulesStore()
 const showPanel = ref(false)
 const containerRef = ref(null)
 const panelRef = ref(null)
@@ -392,6 +397,12 @@ function refreshBadgesIfVisible() {
     store.fetchBadges()
   }
 }
+
+// Les nouveaux droits et états rechargent les compteurs sans réutiliser une catégorie devenue inaccessible.
+watch([() => moduleSessionIdentity(auth.user), () => contributionContextSignature(modules.context, auth.user)], () => {
+  void store.fetchBadges({ force: true })
+  if (showPanel.value) void store.fetchDetails({ force: true })
+})
 
 onMounted(async () => {
   store.fetchBadges()

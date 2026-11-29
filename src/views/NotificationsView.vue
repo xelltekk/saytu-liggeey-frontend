@@ -147,22 +147,39 @@
 
 <script setup>
 import { usePageReactivation } from '@/composables/usePageReactivation'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, onActivated, onDeactivated, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/services/api'
 import { useToast } from '@/composables/useToast'
 import { useNotificationsStore } from '@/stores/notifications'
+import { useAuthStore } from '@/stores/auth'
+import { useModulesStore } from '@/stores/modules'
+import { moduleSessionIdentity } from '@/module-system/modulePolicy.mjs'
+import { contributionContextSignature, notificationIsAvailable, notificationGroupIsAvailable } from '@/module-system/moduleContributions.mjs'
 
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const notifications = useNotificationsStore()
+const auth = useAuthStore(), registry = useModulesStore()
+let loadSequence = 0, activePage = true
+onActivated(() => { activePage = true })
+onDeactivated(() => { activePage = false; loadSequence++ })
+onBeforeUnmount(() => { activePage = false; loadSequence++ })
+const loadedIdentity = ref(''), loadedSignature = ref('')
 const loading = ref(false)
 const markingAll = ref(false)
 const lastLoadedAt = ref(null)
-const items = ref([])
-const modules = ref([])
-const stats = reactive({ total: 0, non_lues: 0, lues: 0 })
+const rawItems = ref([])
+const items = computed(() => loadedIdentity.value === moduleSessionIdentity(auth.user) ? rawItems.value.filter(item => notificationIsAvailable(registry.context, item, item.module, auth.user)) : [])
+const rawModules = ref([])
+const modules = computed(() => rawModules.value.filter(item => notificationGroupIsAvailable(registry.context, item.id, auth.user)))
+const rawStats = reactive({ total: 0, non_lues: 0, lues: 0 })
+const stats = computed(() => {
+  if (loadedIdentity.value === moduleSessionIdentity(auth.user) && loadedSignature.value === contributionContextSignature(registry.context, auth.user)) return rawStats
+  const unread = items.value.filter(item => !item.read).length
+  return { total: items.value.length, non_lues: unread, lues: items.value.length - unread }
+})
 const filters = reactive({ module: '', statut: 'non_lues' })
 const allowedStatuses = ['non_lues', 'lues', 'toutes']
 const unreadItems = computed(() => items.value.filter((item) => !item.read))
@@ -266,23 +283,26 @@ const notificationActionItems = computed(() => {
 })
 
 async function load() {
-  if (loading.value) return
+  const current = ++loadSequence
+  const identity = moduleSessionIdentity(auth.user), signature = contributionContextSignature(registry.context, auth.user)
   loading.value = true
   try {
-    const { data } = await api.get('/notifications/centre', { params: filters })
-    items.value = data.data || []
-    modules.value = data.modules || []
-    Object.assign(stats, data.stats || {})
+    const { data } = await api.get('/notifications/centre', { params: { ...filters } })
+    if (current !== loadSequence || identity !== moduleSessionIdentity(auth.user)) return
+    rawItems.value = data.data || []
+    rawModules.value = data.modules || []
+    Object.assign(rawStats, data.stats || {})
+    loadedIdentity.value = identity; loadedSignature.value = signature
     lastLoadedAt.value = new Date().toISOString()
   } catch (e) {
-    toast.error(apiErrorMessage(e, 'Impossible de charger les notifications.'))
+    if (current === loadSequence) toast.error(apiErrorMessage(e, 'Impossible de charger les notifications.'))
   } finally {
-    loading.value = false
+    if (current === loadSequence) loading.value = false
   }
 }
 
 async function markAllRead() {
-  if (markingAll.value || stats.non_lues === 0) return
+  if (markingAll.value || stats.value.non_lues === 0) return
   markingAll.value = true
   try {
     await api.post('/notifications/read-all')
@@ -338,6 +358,7 @@ async function syncRoute() {
 }
 
 async function openNotification(item) {
+  if (!notificationIsAvailable(registry.context, item, item.module, auth.user)) return
   if (item.key && !item.read) {
     await notifications.markRead(item.key)
     await load()
@@ -357,6 +378,8 @@ function levelClass(value) { return { danger: 'bg-red-100 text-red-800', warning
 function statCardClass(statut) { return filters.statut === statut ? 'border-blue-400 ring-2 ring-blue-100' : 'border-slate-200' }
 function apiErrorMessage(error, fallback) { return error?.response?.data?.message || fallback }
 
+// Le filtre saisi reste en place ; seules les données et catégories autorisées sont rafraîchies.
+watch([() => moduleSessionIdentity(auth.user), () => contributionContextSignature(registry.context, auth.user)], () => { if (activePage) void load() })
 onMounted(() => {
   filters.module = typeof route.query.module === 'string' ? route.query.module : ''
   filters.statut = allowedStatuses.includes(route.query.statut) ? route.query.statut : 'non_lues'

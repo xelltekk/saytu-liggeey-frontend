@@ -1,7 +1,7 @@
 <template>
   <section class="rounded-xl border bg-white p-5">
     <h3 class="text-lg font-bold">{{ title }}</h3>
-    <p v-if="!targetAvailable" role="status" class="my-3 rounded-lg bg-slate-50 p-3 text-slate-700">Le module Contacts est désactivé. Le transfert est indisponible ; les lots déjà enregistrés sont conservés.</p>
+    <p v-if="!targetAvailable" role="status" class="my-3 rounded-lg bg-slate-50 p-3 text-slate-700">Le module de destination est désactivé ou inaccessible. Le transfert est indisponible ; les lots déjà enregistrés sont conservés.</p>
     <template v-else>
     <p class="mt-1 text-sm text-slate-600">Les nouvelles fiches sans anomalie seront créées. Les correspondances existantes et les doublons sont présentés pour vérification.</p>
     <p v-if="error" role="alert" class="my-3 rounded-lg bg-red-50 p-3 text-red-800">{{ error }}</p>
@@ -40,6 +40,8 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import api from '@/services/api'
 import { useModulesStore } from '@/stores/modules'
+import { useAuthStore } from '@/stores/auth'
+import { importTargetIsAvailable } from '@/module-system/moduleContributions.mjs'
 
 const props = defineProps({
   report: { type: Object, required: true },
@@ -49,7 +51,8 @@ const props = defineProps({
   title: { type: String, required: true },
 })
 const registry = useModulesStore()
-const targetAvailable = computed(() => props.module !== 'contacts' || registry.allows('contacts'))
+const auth = useAuthStore()
+const targetAvailable = computed(() => importTargetIsAvailable(registry.context, props.module, auth.user))
 const emit = defineEmits(['busy', 'imported'])
 const preview = ref(null)
 const busy = ref(false)

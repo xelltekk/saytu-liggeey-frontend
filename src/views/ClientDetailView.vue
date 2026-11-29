@@ -22,10 +22,10 @@
         </div>
 
         <div v-if="client" class="flex flex-wrap gap-2">
-          <button v-if="canSellTo(client)" type="button" class="btn-primary" @click="creerDevis">+ Devis</button>
-          <button v-if="canSellTo(client)" type="button" class="btn-secondary" @click="creerFacture">+ Facture</button>
-          <button type="button" class="btn-secondary" @click="creerPaiement">+ Paiement</button>
-          <button type="button" class="btn-secondary" @click="ouvrirSituationClientPdf">Situation PDF</button>
+          <button v-if="canSellTo(client) && canContribute('devis', 'create')" type="button" class="btn-primary" @click="creerDevis">+ Devis</button>
+          <button v-if="canSellTo(client) && canContribute('factures', 'create')" type="button" class="btn-secondary" @click="creerFacture">+ Facture</button>
+          <button v-if="canContribute('paiements')" type="button" class="btn-secondary" @click="creerPaiement">+ Paiement</button>
+          <button v-if="canContribute('factures')" type="button" class="btn-secondary" @click="ouvrirSituationClientPdf">Situation PDF</button>
           <button type="button" class="btn-secondary" @click="setTab('saisie')">Modifier</button>
         </div>
       </div>
@@ -38,12 +38,12 @@
           <span class="mx-2 text-slate-300">•</span>
           <span class="text-slate-600">{{ client.nom }}</span>
           <span class="mx-2 text-slate-300">•</span>
-          <span class="font-mono font-black text-amber-700">Reste {{ formatPrice(summary.reste_a_payer) }}</span>
+          <span v-if="canContribute('factures')" class="font-mono font-black text-amber-700">Reste {{ formatPrice(summary.reste_a_payer) }}</span>
         </div>
         <div class="flex flex-wrap gap-2">
           <button type="button" class="rounded-full border border-cyan-200 px-3 py-1.5 text-xs font-black text-cyan-800 hover:bg-cyan-50" @click="setTab('fiche')">Fiche</button>
           <button type="button" class="rounded-full border border-cyan-200 px-3 py-1.5 text-xs font-black text-cyan-800 hover:bg-cyan-50" @click="setTab('saisie')">Modifier</button>
-          <button type="button" class="rounded-full border border-orange-200 px-3 py-1.5 text-xs font-black text-orange-800 hover:bg-orange-50" @click="setTab('situation')">Situation</button>
+          <button v-if="canContribute('factures')" type="button" class="rounded-full border border-orange-200 px-3 py-1.5 text-xs font-black text-orange-800 hover:bg-orange-50" @click="setTab('situation')">Situation</button>
           <EmailActionButtons
             v-if="client.email"
             :draft="relanceDraftForClient(client)"
@@ -83,22 +83,22 @@
         <ClientPortalAccess v-if="activeTab === 'portail' && client && canManagePortal" :key="client.id" :client="client" />
         <section v-if="activeTab === 'fiche' && client" class="space-y-4">
           <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <div class="client-card">
+            <div v-if="canContribute('factures')" class="client-card">
               <div class="text-xs font-black uppercase text-cyan-700">CA total</div>
               <div class="mt-2 text-xl font-black text-slate-950">{{ formatPrice(summary.ca_total) }}</div>
               <p class="text-xs text-slate-600">{{ summary.factures_count || 0 }} facture(s)</p>
             </div>
-            <div class="client-card">
+            <div v-if="canContribute('factures')" class="client-card">
               <div class="text-xs font-black uppercase text-amber-700">Reste à payer</div>
               <div class="mt-2 text-xl font-black text-slate-950">{{ formatPrice(summary.reste_a_payer) }}</div>
               <p class="text-xs text-slate-600">{{ summary.factures_impayees_count || 0 }} facture(s) impayée(s)</p>
             </div>
-            <div class="client-card">
+            <div v-if="canContribute('factures')" class="client-card">
               <div class="text-xs font-black uppercase text-rose-700">Retard</div>
               <div class="mt-2 text-xl font-black text-slate-950">{{ formatPrice(summary.retard_total) }}</div>
               <p class="text-xs text-slate-600">{{ summary.factures_retard_count || 0 }} facture(s)</p>
             </div>
-            <div class="client-card">
+            <div v-if="canContribute('factures')" class="client-card">
               <div class="text-xs font-black uppercase text-blue-700">Crédit disponible</div>
               <div class="mt-2 text-xl font-black text-slate-950">{{ formatPrice(summary.credit_disponible) }}</div>
               <p class="text-xs text-slate-600">Plafond : {{ formatPrice(summary.plafond_credit) }}</p>
@@ -122,12 +122,12 @@
             <div class="rounded-xl border border-cyan-100 bg-white p-4">
               <h2 class="mb-3 font-black text-slate-950">Actions rapides</h2>
               <div class="grid grid-cols-2 gap-2">
-                <button v-if="canSellTo(client)" type="button" class="quick-client-btn" @click="creerDevis">+ Devis</button>
-                <button v-if="canSellTo(client)" type="button" class="quick-client-btn" @click="creerFacture">+ Facture</button>
-                <button type="button" class="quick-client-btn" @click="creerPaiement">+ Paiement</button>
-                <button type="button" class="quick-client-btn" @click="creerRdv">+ Rendez-vous</button>
-                <button type="button" class="quick-client-btn" @click="creerIntervention">+ Intervention</button>
-                <button type="button" class="quick-client-btn" @click="ouvrirSituationClientPdf">Situation PDF</button>
+                <button v-if="canSellTo(client) && canContribute('devis', 'create')" type="button" class="quick-client-btn" @click="creerDevis">+ Devis</button>
+                <button v-if="canSellTo(client) && canContribute('factures', 'create')" type="button" class="quick-client-btn" @click="creerFacture">+ Facture</button>
+                <button v-if="canContribute('paiements')" type="button" class="quick-client-btn" @click="creerPaiement">+ Paiement</button>
+                <button v-if="canContribute('agenda')" type="button" class="quick-client-btn" @click="creerRdv">+ Rendez-vous</button>
+                <button v-if="canIntervene()" type="button" class="quick-client-btn" @click="creerIntervention">+ Intervention</button>
+                <button v-if="canContribute('factures')" type="button" class="quick-client-btn" @click="ouvrirSituationClientPdf">Situation PDF</button>
               </div>
             </div>
           </div>
@@ -177,21 +177,21 @@
         </section>
 
         <section v-else-if="activeTab === 'alertes' && client" class="grid grid-cols-1 gap-4 xl:grid-cols-3">
-          <ClientListPanel title="Factures en retard" :items="client.alertes?.factures_en_retard || []" empty="Aucune facture en retard">
+          <ClientListPanel v-if="canContribute('factures')" title="Factures en retard" :items="client.alertes?.factures_en_retard || []" empty="Aucune facture en retard">
             <template #default="{ item }">
               <div class="font-mono font-semibold">{{ item.numero }}</div>
               <div class="text-xs text-slate-500">Échéance {{ formatDate(item.date_echeance) }}</div>
               <div class="font-mono text-sm font-bold text-rose-700">{{ formatPrice(item.reste_a_payer) }}</div>
             </template>
           </ClientListPanel>
-          <ClientListPanel title="Devis à relancer" :items="client.alertes?.devis_a_relancer || []" empty="Aucun devis proche de l’échéance">
+          <ClientListPanel v-if="canContribute('devis')" title="Devis à relancer" :items="client.alertes?.devis_a_relancer || []" empty="Aucun devis proche de l’échéance">
             <template #default="{ item }">
               <button type="button" class="font-mono font-semibold text-cyan-700 hover:underline" @click="router.push({ name: 'devis-detail', params: { id: item.id } })">{{ item.numero }}</button>
               <div class="text-xs text-slate-500">Validité {{ formatDate(item.date_validite) }}</div>
               <div class="font-mono text-sm font-bold text-blue-700">{{ formatPrice(item.total_ttc) }}</div>
             </template>
           </ClientListPanel>
-          <ClientListPanel title="Interventions ouvertes" :items="client.alertes?.interventions_ouvertes || []" empty="Aucune intervention ouverte">
+          <ClientListPanel v-if="canIntervene()" title="Interventions ouvertes" :items="client.alertes?.interventions_ouvertes || []" empty="Aucune intervention ouverte">
             <template #default="{ item }">
               <div class="font-mono font-semibold">{{ item.reference }}</div>
               <div class="text-xs text-slate-500">{{ item.type }} · {{ formatDate(item.date_intervention) }}</div>
@@ -200,28 +200,28 @@
         </section>
 
         <section v-else-if="activeTab === 'historique' && client" class="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <ClientListPanel title="Dernières factures" :items="client.historique?.factures || []" empty="Aucune facture">
+          <ClientListPanel v-if="canContribute('factures')" title="Dernières factures" :items="client.historique?.factures || []" empty="Aucune facture">
             <template #default="{ item }">
               <button type="button" class="font-mono font-semibold text-cyan-700 hover:underline" @click="router.push({ name: 'facture-detail', params: { id: item.id } })">{{ item.numero }}</button>
               <div class="text-xs text-slate-500">{{ formatDate(item.date_facture) }} · {{ item.statut }}</div>
               <div class="font-mono text-sm font-bold">{{ formatPrice(item.total_ttc) }}</div>
             </template>
           </ClientListPanel>
-          <ClientListPanel title="Derniers devis" :items="client.historique?.devis || []" empty="Aucun devis">
+          <ClientListPanel v-if="canContribute('devis')" title="Derniers devis" :items="client.historique?.devis || []" empty="Aucun devis">
             <template #default="{ item }">
               <button type="button" class="font-mono font-semibold text-cyan-700 hover:underline" @click="router.push({ name: 'devis-detail', params: { id: item.id } })">{{ item.numero }}</button>
               <div class="text-xs text-slate-500">{{ formatDate(item.date_devis) }} · {{ item.statut }}</div>
               <div class="font-mono text-sm font-bold">{{ formatPrice(item.total_ttc) }}</div>
             </template>
           </ClientListPanel>
-          <ClientListPanel title="Derniers paiements" :items="client.historique?.paiements || []" empty="Aucun paiement">
+          <ClientListPanel v-if="canContribute('paiements')" title="Derniers paiements" :items="client.historique?.paiements || []" empty="Aucun paiement">
             <template #default="{ item }">
               <div class="font-mono font-semibold">{{ item.reference || item.id }}</div>
               <div class="text-xs text-slate-500">{{ formatDate(item.date_paiement) }}</div>
               <div class="font-mono text-sm font-bold text-emerald-700">{{ formatPrice(item.montant) }}</div>
             </template>
           </ClientListPanel>
-          <ClientListPanel title="Relances" :items="client.historique?.recouvrement || []" empty="Aucune relance">
+          <ClientListPanel v-if="canContribute('recouvrement')" title="Relances" :items="client.historique?.recouvrement || []" empty="Aucune relance">
             <template #default="{ item }">
               <div class="font-semibold">{{ item.type_action || item.statut }}</div>
               <div class="text-xs text-slate-500">{{ formatDateTime(item.date_action) }}</div>
@@ -248,6 +248,7 @@ import { useToast } from '@/composables/useToast'
 import { buildEmailDraft } from '@/utils/emailComposer'
 import { useModulesStore } from '@/stores/modules'
 import { useAuthStore } from '@/stores/auth'
+import { moduleContributionIsAvailable } from '@/module-system/moduleContributions.mjs'
 import { businessModules, businessPermission } from '@/utils/businessModules'
 
 const ClientListPanel = defineComponent({
@@ -270,8 +271,10 @@ const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const auth = useAuthStore()
-const canManagePortal = computed(() => ['admin', 'gerant'].includes(auth.user?.base_role || auth.user?.role) && businessPermission(auth.user, 'clients') && businessPermission(auth.user, 'clients', 'update'))
 const activeModules = useModulesStore()
+const canContribute = (key, action = 'view') => moduleContributionIsAvailable(activeModules.context, { moduleKey: key, permission: `${key}.${action}` }, auth.user)
+const canIntervene = () => ['leasing', 'interventions_leasing'].every(key => canContribute(key))
+const canManagePortal = computed(() => ['admin', 'gerant'].includes(auth.user?.base_role || auth.user?.role) && businessPermission(auth.user, 'clients') && businessPermission(auth.user, 'clients', 'update') && canContribute('portail_clients'))
 const businessLinks = computed(() => businessModules.filter(([key]) => ['contacts', 'contrats_services', 'projets', 'sav'].includes(key) && activeModules.allows(key) && businessPermission(auth.user, key)))
 
 const client = ref(null)
@@ -292,12 +295,18 @@ const tabs = computed(() => [
   { key: 'alertes', label: 'Alertes', count: alertCount.value, create: false },
   { key: 'historique', label: 'Historique', count: null, create: false },
 ])
-const visibleTabs = computed(() => tabs.value.filter(tab => tab.create || !isCreate.value))
+const visibleTabs = computed(() => tabs.value.filter(tab => (tab.create || !isCreate.value)
+  && (tab.key !== 'situation' || canContribute('factures'))
+  && (tab.key !== 'alertes' || canContribute('factures') || canContribute('devis') || canIntervene())
+  && (tab.key !== 'historique' || ['factures', 'devis', 'paiements', 'recouvrement'].some(key => canContribute(key)))))
 const alertCount = computed(() => (
-  (client.value?.alertes?.factures_en_retard?.length || 0)
-  + (client.value?.alertes?.devis_a_relancer?.length || 0)
-  + (client.value?.alertes?.interventions_ouvertes?.length || 0)
+  (canContribute('factures') ? client.value?.alertes?.factures_en_retard?.length || 0 : 0)
+  + (canContribute('devis') ? client.value?.alertes?.devis_a_relancer?.length || 0 : 0)
+  + (canIntervene() ? client.value?.alertes?.interventions_ouvertes?.length || 0 : 0)
 ))
+
+// Une rubrique liée peut disparaître sans remonter le formulaire et perdre les saisies en cours.
+watch(visibleTabs, available => { if (!available.some(tab => tab.key === activeTab.value)) activeTab.value = isCreate.value ? 'saisie' : 'fiche' })
 
 function routeTab() {
   const tab = typeof route.query.tab === 'string' ? route.query.tab : ''

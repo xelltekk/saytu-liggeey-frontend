@@ -105,14 +105,23 @@
 
 <script setup>
 import { useAuthStore } from '@/stores/auth'
+import { useModulesStore } from '@/stores/modules'
+import { moduleSessionIdentity } from '@/module-system/modulePolicy.mjs'
+import { contributionContextSignature } from '@/module-system/moduleContributions.mjs'
+import { agendaReadRequest, agendaEventIsAvailable } from '@/module-system/agendaContributions.mjs'
 import { usePageReactivation } from '@/composables/usePageReactivation'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onActivated, onDeactivated, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-vue-next'
 import api from '@/services/api'
 import { formatMoney } from '@/composables/useCurrency'
 
 const auth = useAuthStore()
+const modules = useModulesStore()
+let activePage = true, loadSequence = 0
+onActivated(() => { activePage = true })
+onDeactivated(() => { activePage = false; loadSequence++ })
+onBeforeUnmount(() => { activePage = false; loadSequence++ })
 const canManageExpenses = computed(() => ['admin','gerant','comptable'].includes(auth.user?.role))
 const router = useRouter()
 const data = ref(null)
@@ -121,7 +130,7 @@ const error = ref('')
 const agendaMonth = ref(monthKey(new Date()))
 
 const weekDays = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche']
-const agendaTypes = [
+const allAgendaTypes = [
   { key: 'rendez_vous', label: 'Rendez-vous' },
   { key: 'facture', label: 'Factures' },
   { key: 'depense_recurrente', label: 'Dépenses récurrentes' },
@@ -133,7 +142,13 @@ const agendaTypes = [
   { key: 'caisse', label: 'Caisse' },
 ]
 
-const agenda = computed(() => data.value?.agenda || { month: agendaMonth.value, label: '', total: 0, events: [] })
+const eventAvailable = event => agendaEventIsAvailable(modules.context, event, auth.user, event.route ? router.resolve(event.route).path : undefined)
+const agendaTypes = computed(() => allAgendaTypes.filter(type => eventAvailable(type)))
+const agenda = computed(() => {
+  const source = data.value?.agenda || { month: agendaMonth.value, label: '', total: 0, events: [] }
+  const events = (source.events || []).filter(eventAvailable)
+  return { ...source, events, total: events.length }
+})
 const agendaMonthLabel = computed(() => {
   const date = dateFromMonth(agenda.value.month || agendaMonth.value)
   return new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' }).format(date)
@@ -172,15 +187,17 @@ const agendaDays = computed(() => {
 })
 
 async function loadAgenda() {
+  const current = ++loadSequence
   loading.value = true
   error.value = ''
   try {
-    const response = await api.get('/pilotage/aujourdhui', { params: { month: agendaMonth.value } })
-    data.value = response.data
+    const request = agendaReadRequest(modules.context, agendaMonth.value)
+    const response = await api.get(request.url, { params: request.params })
+    if (current === loadSequence) data.value = response.data
   } catch (e) {
-    error.value = e.response?.data?.message || 'Chargement de l’agenda impossible pour le moment.'
+    if (current === loadSequence) error.value = e.response?.data?.message || 'Chargement de l’agenda impossible pour le moment.'
   } finally {
-    loading.value = false
+    if (current === loadSequence) loading.value = false
   }
 }
 
@@ -201,7 +218,8 @@ function openRdvPage(day = null) {
 }
 
 function handleEventClick(event) {
-  sessionStorage.setItem('saytu_agenda_event', JSON.stringify(event))
+  if (!eventAvailable(event)) return
+  sessionStorage.setItem(`saytu_agenda_event:${moduleSessionIdentity(auth.user)}`, JSON.stringify(event))
   router.push({
     name: 'agenda-event-detail',
     params: { id: String(event.id) },
@@ -262,6 +280,8 @@ function agendaTypeStyle(type) {
   }
 }
 
+// Recharge seulement le calendrier visible lors d'une bascule de ses sources.
+watch([() => moduleSessionIdentity(auth.user), () => contributionContextSignature(modules.context, auth.user)], () => { if (activePage) void loadAgenda() })
 onMounted(loadAgenda)
 
 usePageReactivation(loadAgenda)

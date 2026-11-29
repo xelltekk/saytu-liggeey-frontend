@@ -53,9 +53,14 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/services/api'
+import { useAuthStore } from '@/stores/auth'
+import { useModulesStore } from '@/stores/modules'
+import { moduleSessionIdentity } from '@/module-system/modulePolicy.mjs'
+import { contributionContextSignature } from '@/module-system/moduleContributions.mjs'
+import { agendaReadRequest, agendaEventIsAvailable } from '@/module-system/agendaContributions.mjs'
 import { formatMoney } from '@/composables/useCurrency'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
@@ -66,7 +71,11 @@ const toast = useToast()
 const { confirm: askConfirm } = useConfirm()
 const loading = ref(true)
 const deleting = ref(false)
-const event = ref(null)
+const rawEvent = ref(null)
+const auth = useAuthStore(), modules = useModulesStore()
+const event = computed(() => rawEvent.value && agendaEventIsAvailable(modules.context, rawEvent.value, auth.user, rawEvent.value.route ? router.resolve(rawEvent.value.route).path : undefined) ? rawEvent.value : null)
+let loadSequence = 0
+onBeforeUnmount(() => { loadSequence++ })
 
 const eventDetails = computed(() => {
   const item = event.value
@@ -80,25 +89,28 @@ const eventDetails = computed(() => {
   ].filter(row => row.value)
 })
 
+watch([() => moduleSessionIdentity(auth.user), () => contributionContextSignature(modules.context, auth.user)], () => { void loadEvent() })
 onMounted(loadEvent)
 
 async function loadEvent() {
+  const current = ++loadSequence
   loading.value = true
   try {
-    const cached = JSON.parse(sessionStorage.getItem('saytu_agenda_event') || 'null')
+    const cached = JSON.parse(sessionStorage.getItem(`saytu_agenda_event:${moduleSessionIdentity(auth.user)}`) || 'null')
     if (cached && String(cached.id) === String(route.params.id)) {
-      event.value = cached
-      return
+      rawEvent.value = cached
     }
 
     const month = typeof route.query.month === 'string' ? route.query.month : monthKey(new Date())
-    const { data } = await api.get('/pilotage/aujourdhui', { params: { month } })
+    const request = agendaReadRequest(modules.context, month)
+    const { data } = await api.get(request.url, { params: request.params })
+    if (current !== loadSequence) return
     const events = data?.agenda?.events || []
-    event.value = events.find(item => String(item.id) === String(route.params.id)) || null
+    rawEvent.value = events.find(item => String(item.id) === String(route.params.id)) || null
   } catch (error) {
-    toast.error('Impossible de charger l’événement.')
+    if (current === loadSequence) toast.error('Impossible de charger l’événement.')
   } finally {
-    loading.value = false
+    if (current === loadSequence) loading.value = false
   }
 }
 

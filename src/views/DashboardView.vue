@@ -30,7 +30,7 @@
         Glissez un bloc ou utilisez Monter / Descendre pour personnaliser votre tableau de bord. L’ordre est sauvegardé sur ce navigateur.
       </div>
 
-      <section v-if="annonces.length" class="dashboard-block rounded-lg border border-blue-100 bg-blue-50 p-4 shadow-sm sm:p-5" v-bind="dashboardBlockAttrs('annonces')">
+      <section v-if="widget('annonces') && annonces.length" class="dashboard-block rounded-lg border border-blue-100 bg-blue-50 p-4 shadow-sm sm:p-5" v-bind="dashboardBlockAttrs('annonces')">
         <DashboardBlockControls
           v-if="isCustomizingDashboard"
           block-id="annonces"
@@ -64,18 +64,18 @@
           :can-down="canMoveDashboardBlock('kpis', 'down')"
           @move="moveDashboardBlock"
         />
-        <KpiCard v-if="isBusinessDashboard" label="Chiffre d’affaires" :value="formatPrice(kpi.ca_mois)" suffix="FCFA" metric-icon="revenue" color="blue" :sub="`Ce mois · Année : ${formatPrice(kpi.ca_annee)} FCFA`" />
-        <KpiCard v-if="isBusinessDashboard" to="/paiements" label="Encaissements" :value="formatPrice(kpi.paiements_mois)" suffix="FCFA" metric-icon="receipts" color="green" sub="Paiements enregistrés ce mois" />
-        <KpiCard v-if="isBusinessDashboard" :to="{ path: '/factures', query: { quick: 'encours' } }" label="Reste à encaisser" :value="formatPrice(kpi.encours_total)" suffix="FCFA" metric-icon="outstanding" color="orange" sub="Facturation · Toutes périodes" />
-        <KpiCard v-if="isBusinessDashboard" :to="{ path: '/factures', query: { quick: 'impayees' } }" label="Factures impayées" :value="kpi.factures_impayees || 0" metric-icon="unpaid" :color="kpi.factures_en_retard ? 'red' : 'blue'" :sub="`dont ${kpi.factures_en_retard || 0} en retard · Toutes périodes`" />
+        <KpiCard v-if="isBusinessDashboard && widget('revenue')" label="Chiffre d’affaires" :value="formatPrice(kpi.ca_mois)" suffix="FCFA" metric-icon="revenue" color="blue" :sub="`Ce mois · Année : ${formatPrice(kpi.ca_annee)} FCFA`" />
+        <KpiCard v-if="isBusinessDashboard && widget('receipts')" to="/paiements" label="Encaissements" :value="formatPrice(kpi.paiements_mois)" suffix="FCFA" metric-icon="receipts" color="green" sub="Paiements enregistrés ce mois" />
+        <KpiCard v-if="isBusinessDashboard && widget('revenue')" :to="{ path: '/factures', query: { quick: 'encours' } }" label="Reste à encaisser" :value="formatPrice(kpi.encours_total)" suffix="FCFA" metric-icon="outstanding" color="orange" sub="Facturation · Toutes périodes" />
+        <KpiCard v-if="isBusinessDashboard && widget('revenue')" :to="{ path: '/factures', query: { quick: 'impayees' } }" label="Factures impayées" :value="kpi.factures_impayees || 0" metric-icon="unpaid" :color="kpi.factures_en_retard ? 'red' : 'blue'" :sub="`dont ${kpi.factures_en_retard || 0} en retard · Toutes périodes`" />
 
-        <KpiCard v-if="isCommercial" to="/clients" label="Mes clients actifs" :value="kpi.clients_actifs || 0" icon="CL" :icon-component="UsersRound" color="green" />
-        <KpiCard v-if="isCommercial" to="/devis" label="Mes devis en cours" :value="kpi.devis_en_cours || 0" icon="DV" :icon-component="FileText" color="blue" />
+        <KpiCard v-if="isCommercial && widget('clients')" to="/clients" label="Mes clients actifs" :value="kpi.clients_actifs || 0" icon="CL" :icon-component="UsersRound" color="green" />
+        <KpiCard v-if="isCommercial && widget('quotes')" to="/devis" label="Mes devis en cours" :value="kpi.devis_en_cours || 0" icon="DV" :icon-component="FileText" color="blue" />
 
-        <KpiCard v-if="isStockManager" to="/stock" label="Produits en stock" :value="kpi.produits_stockes || 0" icon="ST" :icon-component="Package" color="green" />
-        <KpiCard v-if="isStockManager" to="/stock" label="Alertes stock" :value="kpi.stock_alertes || 0" icon="AL" :icon-component="TriangleAlert" color="orange" />
-        <KpiCard v-if="isStockManager" to="/stock" label="Ruptures" :value="kpi.ruptures_stock || 0" icon="RP" :icon-component="TriangleAlert" color="purple" />
-        <KpiCard v-if="isStockManager" to="/stock" label="Valeur stock" :value="formatPrice(kpi.valeur_stock)" icon="VS" :icon-component="Wallet" color="blue" />
+        <KpiCard v-if="isStockManager && widget('stock')" to="/stock" label="Produits en stock" :value="kpi.produits_stockes || 0" icon="ST" :icon-component="Package" color="green" />
+        <KpiCard v-if="isStockManager && widget('stock')" to="/stock" label="Alertes stock" :value="kpi.stock_alertes || 0" icon="AL" :icon-component="TriangleAlert" color="orange" />
+        <KpiCard v-if="isStockManager && widget('stock')" to="/stock" label="Ruptures" :value="kpi.ruptures_stock || 0" icon="RP" :icon-component="TriangleAlert" color="purple" />
+        <KpiCard v-if="isStockManager && widget('stock')" to="/stock" label="Valeur stock" :value="formatPrice(kpi.valeur_stock)" icon="VS" :icon-component="Wallet" color="blue" />
       </div>
 
       <section v-else class="dashboard-block rounded-lg border border-gray-200 bg-white p-5 shadow-sm" v-bind="dashboardBlockAttrs('empty')">
@@ -93,7 +93,7 @@
         </p>
       </section>
 
-      <div v-if="isStockManager" class="dashboard-block grid grid-cols-1 gap-6 lg:grid-cols-2" v-bind="dashboardBlockAttrs('stock')">
+      <div v-if="isStockManager && widget('stock')" class="dashboard-block grid grid-cols-1 gap-6 lg:grid-cols-2" v-bind="dashboardBlockAttrs('stock')">
         <DashboardBlockControls
           v-if="isCustomizingDashboard"
           block-id="stock"
@@ -164,7 +164,7 @@
         </section>
       </div>
 
-      <section v-if="isBusinessDashboard" class="dashboard-block rounded-lg border border-gray-200 bg-white p-5 shadow-sm" v-bind="dashboardBlockAttrs('tresorerie')">
+      <section v-if="isBusinessDashboard && widget('tresorerie')" class="dashboard-block rounded-lg border border-gray-200 bg-white p-5 shadow-sm" v-bind="dashboardBlockAttrs('tresorerie')">
         <DashboardBlockControls
           v-if="isCustomizingDashboard"
           block-id="tresorerie"
@@ -197,7 +197,7 @@
         </div>
       </section>
 
-      <div v-if="isBusinessDashboard" class="dashboard-block grid grid-cols-1 gap-6" v-bind="dashboardBlockAttrs('ca')">
+      <div v-if="isBusinessDashboard && widget('ca')" class="dashboard-block grid grid-cols-1 gap-6" v-bind="dashboardBlockAttrs('ca')">
         <DashboardBlockControls
           v-if="isCustomizingDashboard"
           block-id="ca"
@@ -217,7 +217,7 @@
         </section>
       </div>
 
-      <div v-if="isBusinessDashboard" class="dashboard-block grid grid-cols-1 gap-6 lg:grid-cols-2" v-bind="dashboardBlockAttrs('tops')">
+      <div v-if="isBusinessDashboard && widget('tops')" class="dashboard-block grid grid-cols-1 gap-6 lg:grid-cols-2" v-bind="dashboardBlockAttrs('tops')">
         <DashboardBlockControls
           v-if="isCustomizingDashboard"
           block-id="tops"
@@ -226,7 +226,7 @@
           :can-down="canMoveDashboardBlock('tops', 'down')"
           @move="moveDashboardBlock"
         />
-        <section class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
+        <section v-if="widget('top_clients')" class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
           <div class="mb-4 flex items-center justify-between">
             <h3 class="font-semibold text-gray-900">Top 10 clients</h3>
             <span class="text-xs text-gray-500">Année en cours</span>
@@ -255,7 +255,7 @@
           </div>
         </section>
 
-        <section class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
+        <section v-if="widget('top_produits')" class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
           <div class="mb-4 flex items-center justify-between">
             <h3 class="font-semibold text-gray-900">Top 10 produits vendus</h3>
             <span class="text-xs text-gray-500">Année en cours</span>
@@ -287,7 +287,7 @@
         </section>
       </div>
 
-      <section v-if="isBusinessDashboard" class="dashboard-block rounded-lg border border-gray-200 bg-white p-5 shadow-sm" v-bind="dashboardBlockAttrs('factures')">
+      <section v-if="isBusinessDashboard && widget('factures')" class="dashboard-block rounded-lg border border-gray-200 bg-white p-5 shadow-sm" v-bind="dashboardBlockAttrs('factures')">
         <DashboardBlockControls
           v-if="isCustomizingDashboard"
           block-id="factures"
@@ -327,7 +327,7 @@
           Aucune facture en retard.
         </div>
       </section>
-      <div v-if="!isStockManager" class="dashboard-block grid grid-cols-1 gap-6" :class="isBusinessDashboard ? 'lg:grid-cols-2' : ''" v-bind="dashboardBlockAttrs('suivis')">
+      <div v-if="!isStockManager && widget('suivis')" class="dashboard-block grid grid-cols-1 gap-6" :class="isBusinessDashboard ? 'lg:grid-cols-2' : ''" v-bind="dashboardBlockAttrs('suivis')">
         <DashboardBlockControls
           v-if="isCustomizingDashboard"
           block-id="suivis"
@@ -336,7 +336,7 @@
           :can-down="canMoveDashboardBlock('suivis', 'down')"
           @move="moveDashboardBlock"
         />
-        <section v-if="isBusinessDashboard" class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
+        <section v-if="isBusinessDashboard && widget('derniers_paiements')" class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
           <div class="mb-4 flex items-center justify-between">
             <h3 class="font-semibold text-gray-900">Derniers paiements</h3>
             <router-link to="/paiements" class="text-xs text-xelltekk-600 hover:underline">Voir tout</router-link>
@@ -362,7 +362,7 @@
           </div>
         </section>
 
-        <section class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
+        <section v-if="widget('devis_attente')" class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
           <div class="mb-4 flex items-center justify-between">
             <h3 class="font-semibold text-gray-900">Devis en attente</h3>
             <router-link :to="{ path: '/devis', query: { statut: 'envoye' } }" class="text-xs text-xelltekk-600 hover:underline">Voir tout</router-link>
@@ -397,7 +397,7 @@
           </div>
         </section>
       </div>
-      <section v-if="isManagerDashboard" class="dashboard-block rounded-lg border border-gray-200 bg-white p-4 shadow-sm sm:p-5" v-bind="dashboardBlockAttrs('commerciaux')">
+      <section v-if="isManagerDashboard && widget('commerciaux')" class="dashboard-block rounded-lg border border-gray-200 bg-white p-4 shadow-sm sm:p-5" v-bind="dashboardBlockAttrs('commerciaux')">
         <DashboardBlockControls
           v-if="isCustomizingDashboard"
           block-id="commerciaux"
@@ -459,7 +459,7 @@
 <script setup>
 import DashboardMetricIcon from '@/components/DashboardMetricIcon.vue'
 import { usePageReactivation } from '@/composables/usePageReactivation'
-import { ref, computed, onMounted, h, resolveComponent, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, onActivated, onDeactivated, h, resolveComponent, watch } from 'vue'
 import { Line } from 'vue-chartjs'
 import {
   ArrowRightLeft,
@@ -483,12 +483,22 @@ import {
 import api from '@/services/api'
 import { ouvrirPDF } from '@/services/pdf'
 import { useAuthStore } from '@/stores/auth'
+import { useModulesStore } from '@/stores/modules'
+import { moduleAvailabilitySignature, moduleSessionIdentity } from '@/module-system/modulePolicy.mjs'
+import { contributionContextSignature } from '@/module-system/moduleContributions.mjs'
+import { dashboardContributionIsAvailable } from '@/module-system/dashboardContributions.mjs'
 import { useToast } from '@/composables/useToast'
 import { effectiveRole, hasAnyRole } from '@/utils/access'
 
 ChartJS.register(Title, Tooltip, Legend, CategoryScale, LinearScale, PointElement, LineElement, Filler)
 
 const auth = useAuthStore()
+const modules = useModulesStore()
+const widget = key => dashboardContributionIsAvailable(modules.context, key, auth.user)
+let activePage = true, loadSequence = 0
+onActivated(() => { activePage = true })
+onDeactivated(() => { activePage = false; loadSequence++ })
+onBeforeUnmount(() => { activePage = false; loadSequence++ })
 const toast = useToast()
 
 const loading = ref(true)
@@ -530,17 +540,17 @@ const isCommercial = computed(() => dashboardScope.value === 'commercial' || use
 const isStockManager = computed(() => dashboardScope.value === 'stock' || userRole.value === 'magasinier' || userRole.value.includes('stock'))
 const isManagerDashboard = computed(() => hasAnyRole(auth.user, ['admin', 'gerant']))
 const isBusinessDashboard = computed(() => dashboardScope.value === 'business' && !isCommercial.value && !isStockManager.value)
-const hasKpiCards = computed(() => isBusinessDashboard.value || isCommercial.value || isStockManager.value)
+const hasKpiCards = computed(() => (isBusinessDashboard.value && (widget('revenue') || widget('receipts'))) || (isCommercial.value && (widget('clients') || widget('quotes'))) || (isStockManager.value && widget('stock')))
 const dashboardLayoutStorageKey = computed(() => `${DASHBOARD_LAYOUT_STORAGE_PREFIX}.${userRole.value || 'user'}.${dashboardScope.value || 'default'}`)
 const visibleDashboardBlockIds = computed(() => {
   return dashboardDefaultOrder.filter((id) => {
-    if (id === 'annonces') return annonces.value.length > 0
+    if (id === 'annonces') return widget('annonces') && annonces.value.length > 0
     if (id === 'kpis') return hasKpiCards.value
     if (id === 'empty') return !hasKpiCards.value
-    if (id === 'stock') return isStockManager.value
-    if (['tresorerie', 'ca', 'tops', 'factures'].includes(id)) return isBusinessDashboard.value
-    if (id === 'suivis') return !isStockManager.value
-    if (id === 'commerciaux') return isManagerDashboard.value
+    if (id === 'stock') return isStockManager.value && widget(id)
+    if (['tresorerie', 'ca', 'tops', 'factures'].includes(id)) return isBusinessDashboard.value && widget(id)
+    if (id === 'suivis') return !isStockManager.value && widget(id)
+    if (id === 'commerciaux') return isManagerDashboard.value && widget(id)
     return false
   })
 })
@@ -834,9 +844,11 @@ const caChartOptions = {
 
 
 async function loadDashboard() {
+  const current = ++loadSequence
   loading.value = true
   try {
     const { data } = await api.get('/dashboard')
+    if (current !== loadSequence) return
 
     dashboardScope.value = data.scope || (userRole.value.includes('commercial') ? 'commercial' : (userRole.value.includes('stock') || userRole.value === 'magasinier' ? 'stock' : 'business'))
     kpi.value = data.kpi || {}
@@ -899,10 +911,11 @@ async function loadDashboard() {
     derniersPaiements.value = data.derniers_paiements || []
     devisEnAttente.value = data.devis_en_attente || []
   } catch (e) {
+    if (current !== loadSequence) return
     toast.error('Erreur de chargement du dashboard')
     console.error(e)
   } finally {
-    loading.value = false
+    if (current === loadSequence) loading.value = false
   }
 }
 
@@ -1094,6 +1107,8 @@ function progressColor(percent) {
 
 watch(dashboardLayoutStorageKey, () => loadDashboardLayout(), { immediate: true })
 
+// Une bascule retire les anciens widgets immédiatement et recharge seulement les données du tableau visible.
+watch([() => moduleSessionIdentity(auth.user), () => contributionContextSignature(modules.context, auth.user)], () => { if (activePage) void loadDashboard() })
 onMounted(() => loadDashboard())
 
 usePageReactivation(loadDashboard)
