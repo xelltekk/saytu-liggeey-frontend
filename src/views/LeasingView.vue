@@ -36,7 +36,7 @@
         <span class="caption">Loyer mensuel HT</span>
         <strong class="mt-1 block text-2xl text-xelltekk-700">{{ money(stats.loyer_mensuel_ht) }}</strong>
       </div>
-      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div v-if="interventionsAvailable" class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <span class="caption">Interventions ouvertes</span>
         <strong class="mt-1 block text-2xl text-orange-600">{{ stats.interventions_ouvertes || 0 }}</strong>
       </div>
@@ -257,7 +257,7 @@
       </template>
     </section>
 
-    <section v-if="activeTab === 'interventions'" aria-label="Interventions leasing" class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <section v-if="interventionsAvailable && activeTab === 'interventions'" aria-label="Interventions leasing" class="rounded-2xl border border-slate-200 bg-white shadow-sm">
       <fieldset :disabled="listLoading.interventions"><AppPagination v-if="pages.interventions.total" :meta="pages.interventions" label="interventions" @page="loadInterventions" /></fieldset>
       <div class="flex flex-col gap-3 border-b border-slate-100 p-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
@@ -375,6 +375,8 @@ import { telechargerFichierPrive } from '@/services/files'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { useAuthStore } from '@/stores/auth'
+import { useModulesStore } from '@/stores/modules'
+import { moduleIsAvailable } from '@/module-system/modulePolicy.mjs'
 import { hasAnyRole } from '@/utils/access'
 import AppPagination from '@/components/AppPagination.vue'
 import { pageMeta } from '@/services/leasingLists.mjs'
@@ -385,6 +387,9 @@ import LeasingPreparations from '@/components/LeasingPreparations.vue'
 
 const toast = useToast()
 const auth = useAuthStore()
+const modules = useModulesStore()
+// Les interventions sont une rubrique facultative du leasing.
+const interventionsAvailable = computed(() => moduleIsAvailable(modules.context, 'interventions_leasing'))
 const { confirm: askConfirm } = useConfirm()
 const route = useRoute()
 const router = useRouter()
@@ -395,12 +400,12 @@ const saving = ref(false)
 const moduleWarning = ref('')
 const factureLoadingId = ref(null)
 
-const tabs = [
+const tabs = computed(() => [
   { key: 'contrats', label: 'Contrats' },
   { key: 'imprimantes', label: 'Parc imprimantes' },
   { key: 'releves', label: 'Relevés compteur' },
   { key: 'interventions', label: 'Interventions' },
-]
+].filter(tab => tab.key !== 'interventions' || interventionsAvailable.value))
 
 const stats = reactive({})
 const referentiels = reactive({
@@ -472,6 +477,15 @@ watch(
   { deep: true }
 )
 
+watch(interventionsAvailable, available => {
+  if (!available) {
+    interventions.value = []
+    applyRouteContext()
+  } else {
+    void loadInterventions()
+  }
+})
+
 function applyRouteContext(reload = false) {
   const tab = tabFromRoute(route.query)
   activeTab.value = tab || 'contrats'
@@ -491,6 +505,7 @@ function selectTab(tab) {
 
 function tabFromRoute(query = {}) {
   const requested = String(query.tab || '')
+  if ((requested === 'interventions' || query.intervention) && !interventionsAvailable.value) return 'contrats'
   if (['contrats', 'imprimantes', 'releves', 'interventions'].includes(requested)) return requested
   if (query.intervention) return 'interventions'
   if (query.releve) return 'releves'
@@ -543,7 +558,10 @@ async function loadList(key, rows, filters, perPage, requestedPage = 1) {
 function loadContrats(page = 1) { return loadList('contrats', contrats, filters.contrats, 50, page) }
 function loadImprimantes(page = 1) { return loadList('imprimantes', imprimantes, filters.imprimantes, 100, page) }
 function loadReleves(page = 1) { return loadList('releves', releves, {}, 50, page) }
-function loadInterventions(page = 1) { return loadList('interventions', interventions, filters.interventions, 100, page) }
+function loadInterventions(page = 1) {
+  if (!interventionsAvailable.value) return
+  return loadList('interventions', interventions, filters.interventions, 100, page)
+}
 
 function openImprimanteModal() {
   router.push({ name: 'leasing-imprimante-create' })
