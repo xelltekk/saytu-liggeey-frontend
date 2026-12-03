@@ -719,6 +719,15 @@ router.beforeEach(async (to, from, next) => {
   if (to.name === 'configuration-modules' && !mayManageModules(auth.user)) {
     return next({ name: homeRouteForUser(auth.user) })
   }
+  // L’espace reste navigable quand la société désactive sa page d’accueil.
+  if (to.name === 'dashboard' && !modules.allowsPath(to.path)) {
+    const user = auth.user
+    if (roleForAccess(user) === 'caissier' && modules.allowsPath('/caisse') && licenceAllowsRoute(user, 'caisse.view')) {
+      return next({ name: 'caisse' })
+    }
+    if (mayManageModules(user)) return next({ name: 'configuration-modules' })
+  }
+
   // Le rôle administrateur ne contourne jamais la désactivation d'un module.
   if (to.meta.requiresAuth && !modules.allowsPath(to.path)) {
     return next({ name: 'module-unavailable' })
