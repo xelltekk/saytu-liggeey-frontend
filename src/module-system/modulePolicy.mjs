@@ -10,7 +10,7 @@ const PATH_MODULES = [
   ['/fournisseurs-reglements', ['fournisseurs_reglements']],
   ['/tresorerie-comptes', ['tresorerie']],
   ['/roles-permissions', ['core']],
-  ['/xelltekk-admin', ['core']],
+  ['/xelltekk-admin', ['xelltekk_admin']],
   ['/utilisateurs', ['core']],
   ['/parametres', ['core']],
   ['/securite', ['core']],
