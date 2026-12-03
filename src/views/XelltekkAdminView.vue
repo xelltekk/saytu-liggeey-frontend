@@ -4,17 +4,14 @@
       <div class="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <p class="text-xs font-black uppercase tracking-[0.2em] opacity-80">XELLTEKK</p>
-          <h1 class="mt-1 text-2xl font-black">Admin licences clients</h1>
-          <p class="mt-1 max-w-3xl text-sm opacity-85">
-            Créez les clés, choisissez les modules, renouvelez les abonnements et copiez le certificat à installer chez le client.
-          </p>
+          <h1 class="mt-1 text-2xl font-black">Administration XELLTEKK</h1>
         </div>
         <div class="flex flex-wrap gap-2">
           <button type="button" class="btn-secondary bg-white/90" :disabled="loading" @click="loadDashboard">
             <RefreshCw class="h-4 w-4" />
             Actualiser
           </button>
-          <button type="button" class="btn-primary" @click="resetForm">
+          <button type="button" class="btn-primary" @click="startNewLicence">
             <Plus class="h-4 w-4" />
             Nouvelle licence
           </button>
@@ -22,7 +19,20 @@
       </div>
     </section>
 
-    <section class="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+    <nav class="xell-admin-nav" aria-label="Navigation XELLTEKK Admin">
+      <button
+        v-for="area in adminAreas"
+        :key="area.id"
+        type="button"
+        class="xell-admin-nav-card"
+        :aria-current="activeArea === area.id ? 'true' : undefined"
+        @click="activeArea = area.id"
+      >
+        {{ area.label }}
+      </button>
+    </nav>
+
+    <section v-show="activeArea === 'suivi'" class="grid gap-3 md:grid-cols-2 xl:grid-cols-5" aria-label="Indicateurs des abonnements">
       <article v-for="card in statCards" :key="card.label" class="xell-card">
         <div>
           <p class="xell-card-label">{{ card.label }}</p>
@@ -35,25 +45,12 @@
       </article>
     </section>
 
-    <nav class="xell-admin-nav" aria-label="Navigation XELLTEKK Admin">
-      <a
-        v-for="block in adminBlocks"
-        :key="block.id"
-        :href="`#${block.id}`"
-        class="xell-admin-nav-card"
-      >
-        <span class="xell-admin-nav-index">{{ block.index }}</span>
-        <span class="min-w-0">
-          <span class="block truncate text-sm font-black">{{ block.label }}</span>
-          <span class="block truncate text-[11px] font-bold opacity-80">{{ block.value }}</span>
-        </span>
-      </a>
-    </nav>
 
-    <section id="sante-saas" class="xell-panel xell-section-anchor overflow-hidden">
+
+    <section v-show="activeArea === 'technique'" id="sante-saas" class="xell-panel xell-section-anchor overflow-hidden">
       <div class="xell-panel-header">
         <div class="xell-panel-title">
-          <span class="xell-section-kicker">Étape 1</span>
+
           <h2 class="font-black text-[color:var(--saytu-shell-text,#0f172a)]">Santé SaaS</h2>
           <p class="text-xs text-[color:var(--saytu-muted,#64748b)]">
             Contrôle rapide de l’isolation, des sous-domaines, licences, utilisateurs et fichiers par client.
@@ -174,10 +171,10 @@
       </div>
     </section>
 
-    <section id="supervision-production" class="xell-panel xell-section-anchor overflow-hidden">
+    <section v-show="activeArea === 'technique'" id="supervision-production" class="xell-panel xell-section-anchor overflow-hidden">
       <div class="xell-panel-header">
         <div class="xell-panel-title">
-          <span class="xell-section-kicker">Étape 2</span>
+
           <h2 class="font-black text-[color:var(--saytu-shell-text,#0f172a)]">Supervision production</h2>
           <p class="text-xs text-[color:var(--saytu-muted,#64748b)]">
             Les 8 points critiques SaaS : base, isolation, emails, facturation, relances, support, sécurité et sauvegardes.
@@ -206,10 +203,10 @@
       </div>
     </section>
 
-    <section id="pilotage-commercial" class="xell-panel xell-section-anchor overflow-hidden">
+    <section v-show="activeArea === 'facturation'" id="pilotage-commercial" class="xell-panel xell-section-anchor overflow-hidden">
       <div class="xell-panel-header">
         <div class="xell-panel-title">
-          <span class="xell-section-kicker">Étape 3</span>
+
           <h2 class="font-black text-[color:var(--saytu-shell-text,#0f172a)]">Pilotage commercial SaaS</h2>
           <p class="text-xs text-[color:var(--saytu-muted,#64748b)]">
             Abonnements, impayés, support, sécurité et sauvegardes clients depuis un seul endroit.
@@ -533,7 +530,7 @@
       </div>
     </section>
 
-    <section id="echeances-abonnements" class="xell-panel overflow-hidden" aria-labelledby="renewals-title">
+    <section v-show="activeArea === 'suivi'" id="echeances-abonnements" class="xell-panel overflow-hidden" aria-labelledby="renewals-title">
       <div class="xell-panel-header flex flex-wrap gap-3">
         <div>
           <h2 id="renewals-title" class="font-black">Abonnements à renouveler sous 30 jours</h2>
@@ -554,7 +551,7 @@
               <td class="p-3 whitespace-nowrap">{{ formatDate(licence.renewal.due_date) }}</td>
               <td class="p-3 whitespace-nowrap" :class="licence.renewal.days_remaining <= 3 ? 'font-bold text-red-700' : ''">{{ licence.renewal.days_remaining === 0 ? 'Aujourd’hui' : `J−${licence.renewal.days_remaining}` }}</td>
               <td class="p-3 whitespace-nowrap">{{ money(licence.renewal.amount) }} {{ licence.renewal.currency }}<span class="block text-xs">pour {{ licence.renewal.months }} mois</span></td>
-              <td class="p-3"><button type="button" class="btn-secondary" @click="editLicence(licence)">Voir le contrat</button></td>
+              <td class="p-3"><button type="button" class="btn-secondary" @click="openLicenceEditor(licence)">Voir le contrat</button></td>
             </tr>
             <tr v-if="!visibleRenewals.length"><td colspan="5" class="p-5 text-center text-slate-500">Aucun abonnement à renouveler sur cette période.</td></tr>
           </tbody>
@@ -562,10 +559,10 @@
       </div>
     </section>
 
-    <section id="centre-actions" class="xell-panel xell-section-anchor overflow-hidden">
+    <section v-show="activeArea === 'suivi'" id="centre-actions" class="xell-panel xell-section-anchor overflow-hidden">
       <div class="xell-panel-header">
         <div class="xell-panel-title">
-          <span class="xell-section-kicker">Étape 4</span>
+
           <h2 class="font-black text-[color:var(--saytu-shell-text,#0f172a)]">Centre d’action licences</h2>
           <p class="text-xs text-[color:var(--saytu-muted,#64748b)]">
             Les dossiers à traiter en priorité pour garder les clients actifs et relancer vite.
@@ -596,7 +593,7 @@
 
           <div class="mt-3 space-y-2">
             <div v-for="licence in group.items" :key="`${group.key}-${licence.id}`" class="xell-action-row">
-              <button type="button" class="min-w-0 flex-1 text-left" @click="editLicence(licence)">
+              <button type="button" class="min-w-0 flex-1 text-left" @click="openLicenceEditor(licence)">
                 <span class="block truncate text-sm font-black text-[color:var(--saytu-shell-text,#0f172a)]">
                   {{ licence.client_nom || 'Client sans nom' }}
                 </span>
@@ -626,7 +623,7 @@
                 v-else-if="group.key === 'onboarding'"
                 type="button"
                 class="xell-action-link"
-                @click="editLicence(licence)"
+                @click="openLicenceEditor(licence)"
               >
                 Ouvrir
               </button>
@@ -652,10 +649,10 @@
       </div>
     </section>
 
-    <section id="demandes-demo" class="xell-panel xell-section-anchor overflow-hidden">
+    <section v-show="activeArea === 'suivi'" id="demandes-demo" class="xell-panel xell-section-anchor overflow-hidden">
       <div class="xell-panel-header">
         <div class="xell-panel-title">
-          <span class="xell-section-kicker">Étape 5</span>
+
           <h2 class="font-black text-[color:var(--saytu-shell-text,#0f172a)]">Demandes démo</h2>
           <p class="text-xs text-[color:var(--saytu-muted,#64748b)]">
             Prospects captés depuis la page publique.
@@ -699,10 +696,10 @@
       </div>
     </section>
 
-    <section id="configuration-email" class="xell-panel xell-section-anchor overflow-hidden">
+    <section v-show="activeArea === 'technique'" id="configuration-email" class="xell-panel xell-section-anchor overflow-hidden">
       <div class="xell-panel-header">
         <div class="xell-panel-title">
-          <span class="xell-section-kicker">Étape 6</span>
+
           <h2 class="font-black text-[color:var(--saytu-shell-text,#0f172a)]">Configuration email</h2>
           <p class="text-xs text-[color:var(--saytu-muted,#64748b)]">
             Envoi serveur des offres XELLTEKK avec devis et contrat PDF en pièces jointes.
@@ -796,13 +793,17 @@
       </div>
     </section>
 
-    <section id="onboarding-client" class="xell-panel xell-section-anchor overflow-hidden">
+    <button v-if="!loading && activeArea === 'licences' && licenceEditorOpen" ref="licenceEditorBack" type="button" class="btn-secondary" @click="closeLicenceEditor">
+      ← Retour aux licences
+    </button>
+
+    <section v-show="!loading && activeArea === 'licences' && licenceEditorOpen && editingId" id="onboarding-client" class="xell-panel xell-section-anchor overflow-hidden">
       <div class="xell-panel-header">
         <div class="xell-panel-title">
-          <span class="xell-section-kicker">Étape 7</span>
-          <h2 class="font-black text-[color:var(--saytu-shell-text,#0f172a)]">Assistant onboarding client</h2>
+
+          <h2 class="font-black text-[color:var(--saytu-shell-text,#0f172a)]">Documents et accès du client</h2>
           <p class="text-xs text-[color:var(--saytu-muted,#64748b)]">
-            Un parcours court : client, offre, documents commerciaux, puis licence d’activation.
+            Retrouvez le devis, le contrat et le certificat de la licence.
           </p>
         </div>
         <span class="rounded-full bg-[color:var(--saytu-primary-soft,#dbeafe)] px-3 py-1 text-xs font-black text-[color:var(--saytu-primary,#2563eb)]">
@@ -811,20 +812,23 @@
       </div>
 
       <div class="grid gap-4 p-4 xl:grid-cols-[1fr_360px]">
-        <div class="grid gap-3 md:grid-cols-4">
-          <article
-            v-for="step in onboardingSteps"
-            :key="step.label"
-            class="xell-step"
-            :class="step.done ? 'xell-step-done' : ''"
-          >
-            <div class="flex items-center gap-2">
-              <span class="xell-step-number">{{ step.index }}</span>
-              <h3 class="font-black">{{ step.label }}</h3>
-            </div>
-            <p class="mt-2 text-xs text-[color:var(--saytu-muted,#64748b)]">{{ step.hint }}</p>
-          </article>
-        </div>
+        <details class="xell-more-actions">
+          <summary>Voir les étapes de mise en service</summary>
+          <div class="mt-3 grid gap-3 md:grid-cols-2">
+            <article
+              v-for="step in onboardingSteps"
+              :key="step.label"
+              class="xell-step"
+              :class="step.done ? 'xell-step-done' : ''"
+            >
+              <div class="flex items-center gap-2">
+                <span class="xell-step-number">{{ step.index }}</span>
+                <h3 class="font-black">{{ step.label }}</h3>
+              </div>
+              <p class="mt-2 text-xs text-[color:var(--saytu-muted,#64748b)]">{{ step.hint }}</p>
+            </article>
+          </div>
+        </details>
 
         <div class="rounded-2xl border border-[color:var(--saytu-border,#e2e8f0)] bg-[color:var(--saytu-shell-bg,#f8fafc)] p-3">
           <p class="text-xs font-black uppercase tracking-[0.14em] text-[color:var(--saytu-muted,#64748b)]">Pack commercial</p>
@@ -836,10 +840,6 @@
           </p>
 
           <div class="mt-3 grid grid-cols-2 gap-2">
-            <button type="button" class="btn-primary col-span-2" :disabled="saving" @click="saveLicence">
-              <Save class="h-4 w-4" />
-              {{ editingId ? 'Mettre à jour le pack' : 'Créer licence + pack' }}
-            </button>
             <button type="button" class="btn-secondary col-span-2 px-3 py-2 text-xs" :disabled="!activeLicence || sendingEmailId === activeLicence?.id" @click="sendOnboardingEmail(activeLicence)">
               <Send class="h-4 w-4" />
               {{ sendingEmailId === activeLicence?.id ? 'Envoi...' : 'Envoyer depuis Saytu' }}
@@ -869,11 +869,11 @@
       Chargement de l’espace XELLTEKK Admin...
     </section>
 
-    <section v-else id="formulaire-licence" class="xell-section-anchor grid gap-4 xl:grid-cols-[480px_1fr]">
-      <form class="xell-panel overflow-hidden" @submit.prevent="saveLicence">
+    <section v-else v-show="activeArea === 'licences'" id="formulaire-licence" class="xell-section-anchor">
+      <form v-show="licenceEditorOpen" class="xell-panel overflow-hidden" @submit.prevent="saveLicence">
         <div class="xell-panel-header">
           <div class="xell-panel-title">
-            <span class="xell-section-kicker">Étape 8</span>
+
             <h2 class="font-black text-[color:var(--saytu-shell-text,#0f172a)]">
               {{ editingId ? 'Modifier une licence' : 'Créer une licence' }}
             </h2>
@@ -983,91 +983,96 @@
             </label>
           </div>
 
-          <section class="rounded-2xl border border-[color:var(--saytu-border,#e2e8f0)] p-3">
-            <div class="mb-3 flex items-center justify-between gap-2">
-              <div>
-                <h3 class="font-black text-[color:var(--saytu-shell-text,#0f172a)]">Contrat PDF</h3>
-                <p class="text-xs text-[color:var(--saytu-muted,#64748b)]">
-                  Ces informations apparaissent sur le devis, le contrat et l’email client.
-                </p>
-              </div>
-              <button type="button" class="btn-secondary px-3 py-2 text-xs" @click="applyContractDefaults">
-                Conditions types
-              </button>
-            </div>
-
-            <div class="grid gap-3 md:grid-cols-2">
-              <label>
-                <span class="label">Périodicité</span>
-                <select v-model="form.billing_cycle" class="input xell-select" @change="applyPaymentTermsForCycle(true)">
-                  <option v-for="(label, key) in billingCycles" :key="key" :value="key">{{ label }}</option>
-                </select>
-              </label>
-
-              <label>
-                <span class="label">Frais d’activation</span>
-                <input v-model="form.setup_fee" data-numeric-input data-decimals="2" class="input" placeholder="0" />
-              </label>
-
-              <label>
-                <span class="label">Préavis résiliation (jours)</span>
-                <input v-model="form.cancellation_notice_days" data-numeric-input class="input" placeholder="30" />
-              </label>
-
-              <label>
-                <span class="label">Support</span>
-                <select v-model="form.support_level" class="input xell-select">
-                  <option v-for="(description, key) in supportLevels" :key="key" :value="description">{{ supportLabel(key) }}</option>
-                </select>
-                <p class="mt-1 text-[11px] font-semibold text-[color:var(--saytu-muted,#64748b)]">{{ form.support_level }}</p>
-              </label>
-
-              <label class="md:col-span-2">
-                <span class="label">Modalités de paiement</span>
-                <textarea v-model="form.payment_terms" class="input min-h-20" placeholder="Ex : paiement mensuel à la réception de facture."></textarea>
-              </label>
-
-              <label class="md:col-span-2">
-                <span class="label">Conditions particulières</span>
-                <textarea v-model="form.contract_terms" class="input min-h-24" placeholder="Clauses particulières visibles sur le contrat client."></textarea>
-              </label>
-            </div>
-          </section>
-
-          <section class="rounded-2xl border border-[color:var(--saytu-border,#e2e8f0)] p-3">
-            <div class="mb-3 flex items-center justify-between gap-2">
-              <div>
-                <h3 class="font-black text-[color:var(--saytu-shell-text,#0f172a)]">Modules autorisés</h3>
-                <p class="text-xs text-[color:var(--saytu-muted,#64748b)]">{{ form.modules_autorises.length }} module(s) sélectionné(s).</p>
-              </div>
-              <button type="button" class="btn-secondary px-3 py-2 text-xs" @click="applyPlanModules">
-                Formule
-              </button>
-            </div>
-
-            <div class="max-h-72 space-y-3 overflow-y-auto pr-1">
-              <div v-for="group in groupedModules" :key="group.name">
-                <p class="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-[color:var(--saytu-muted,#64748b)]">{{ group.name }}</p>
-                <div class="grid gap-2 sm:grid-cols-2">
-                  <button
-                    v-for="module in group.items"
-                    :key="module.key"
-                    type="button"
-                    class="xell-module-chip"
-                    :class="moduleEnabled(module.key) ? 'xell-module-chip-active' : ''"
-                    @click="toggleModule(module.key)"
-                  >
-                    {{ module.label }}
+          <details class="xell-more-actions">
+            <summary>Options avancées du contrat et des modules</summary>
+            <div class="mt-3 space-y-3">
+              <section class="rounded-2xl border border-[color:var(--saytu-border,#e2e8f0)] p-3">
+                <div class="mb-3 flex items-center justify-between gap-2">
+                  <div>
+                    <h3 class="font-black text-[color:var(--saytu-shell-text,#0f172a)]">Contrat PDF</h3>
+                    <p class="text-xs text-[color:var(--saytu-muted,#64748b)]">
+                      Ces informations apparaissent sur le devis, le contrat et l’email client.
+                    </p>
+                  </div>
+                  <button type="button" class="btn-secondary px-3 py-2 text-xs" @click="applyContractDefaults">
+                    Conditions types
                   </button>
                 </div>
-              </div>
-            </div>
-          </section>
 
-          <label>
-            <span class="label">Notes internes</span>
-            <textarea v-model="form.notes" class="input min-h-20" placeholder="Suivi commercial, conditions, observations..."></textarea>
-          </label>
+                <div class="grid gap-3 md:grid-cols-2">
+                  <label>
+                    <span class="label">Périodicité</span>
+                    <select v-model="form.billing_cycle" class="input xell-select" @change="applyPaymentTermsForCycle(true)">
+                      <option v-for="(label, key) in billingCycles" :key="key" :value="key">{{ label }}</option>
+                    </select>
+                  </label>
+
+                  <label>
+                    <span class="label">Frais d’activation</span>
+                    <input v-model="form.setup_fee" data-numeric-input data-decimals="2" class="input" placeholder="0" />
+                  </label>
+
+                  <label>
+                    <span class="label">Préavis résiliation (jours)</span>
+                    <input v-model="form.cancellation_notice_days" data-numeric-input class="input" placeholder="30" />
+                  </label>
+
+                  <label>
+                    <span class="label">Support</span>
+                    <select v-model="form.support_level" class="input xell-select">
+                      <option v-for="(description, key) in supportLevels" :key="key" :value="description">{{ supportLabel(key) }}</option>
+                    </select>
+                    <p class="mt-1 text-[11px] font-semibold text-[color:var(--saytu-muted,#64748b)]">{{ form.support_level }}</p>
+                  </label>
+
+                  <label class="md:col-span-2">
+                    <span class="label">Modalités de paiement</span>
+                    <textarea v-model="form.payment_terms" class="input min-h-20" placeholder="Ex : paiement mensuel à la réception de facture."></textarea>
+                  </label>
+
+                  <label class="md:col-span-2">
+                    <span class="label">Conditions particulières</span>
+                    <textarea v-model="form.contract_terms" class="input min-h-24" placeholder="Clauses particulières visibles sur le contrat client."></textarea>
+                  </label>
+                </div>
+              </section>
+
+              <section class="rounded-2xl border border-[color:var(--saytu-border,#e2e8f0)] p-3">
+                <div class="mb-3 flex items-center justify-between gap-2">
+                  <div>
+                    <h3 class="font-black text-[color:var(--saytu-shell-text,#0f172a)]">Modules autorisés</h3>
+                    <p class="text-xs text-[color:var(--saytu-muted,#64748b)]">{{ form.modules_autorises.length }} module(s) sélectionné(s).</p>
+                  </div>
+                  <button type="button" class="btn-secondary px-3 py-2 text-xs" @click="applyPlanModules">
+                    Formule
+                  </button>
+                </div>
+
+                <div class="max-h-72 space-y-3 overflow-y-auto pr-1">
+                  <div v-for="group in groupedModules" :key="group.name">
+                    <p class="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-[color:var(--saytu-muted,#64748b)]">{{ group.name }}</p>
+                    <div class="grid gap-2 sm:grid-cols-2">
+                      <button
+                        v-for="module in group.items"
+                        :key="module.key"
+                        type="button"
+                        class="xell-module-chip"
+                        :class="moduleEnabled(module.key) ? 'xell-module-chip-active' : ''"
+                        @click="toggleModule(module.key)"
+                      >
+                        {{ module.label }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <label>
+                <span class="label">Notes internes</span>
+                <textarea v-model="form.notes" class="input min-h-20" placeholder="Suivi commercial, conditions, observations..."></textarea>
+              </label>
+            </div>
+          </details>
 
           <div class="flex flex-wrap justify-end gap-2 border-t border-[color:var(--saytu-border,#e2e8f0)] pt-3">
             <button type="button" class="btn-secondary" @click="resetForm">Réinitialiser</button>
@@ -1079,10 +1084,10 @@
         </div>
       </form>
 
-      <section class="xell-panel overflow-hidden">
-        <div class="xell-panel-header">
+      <section v-show="!licenceEditorOpen" class="xell-panel overflow-hidden">
+        <div class="xell-panel-header flex-wrap">
           <div>
-            <h2 class="font-black text-[color:var(--saytu-shell-text,#0f172a)]">Portefeuille licences</h2>
+            <h2 class="font-black text-[color:var(--saytu-shell-text,#0f172a)]">Licences clients</h2>
             <p class="text-xs text-[color:var(--saytu-muted,#64748b)]">
               {{ filteredLicences.length }} licence(s) affichée(s).
               <label class="mt-2 block">Afficher
@@ -1095,7 +1100,7 @@
           </div>
           <div class="relative w-full max-w-xs">
             <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[color:var(--saytu-muted,#64748b)]" />
-            <input v-model="search" class="input pl-9" placeholder="Rechercher client, clé..." />
+            <input ref="licenceSearch" v-model="search" class="input pl-9" aria-label="Rechercher un client ou une clé" placeholder="Rechercher un client ou une clé" />
           </div>
         </div>
 
@@ -1161,80 +1166,85 @@
               <span class="text-sm font-semibold">Archivée le {{ formatDate(licence.archived_at.slice(0, 10)) }} · accès suspendu</span>
               <button type="button" class="btn-secondary" :disabled="archiveBusyId !== null" @click="archiveLicence(licence, true)">Restaurer</button>
             </div>
-            <div v-else class="xell-licence-actions">
-              <div class="xell-licence-action-group">
-                <span class="xell-licence-action-title">Licence</span>
-                <div class="xell-licence-action-buttons">
-                  <button type="button" class="btn-secondary px-3 py-2 text-xs" @click="editLicence(licence)">
-                    Modifier
-                  </button>
-                  <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="archiveBusyId !== null" @click="archiveLicence(licence)">Archiver</button>
-                  <button
-                    type="button"
-                    class="btn-secondary px-3 py-2 text-xs"
-                    :disabled="!licence.licence_certificate"
-                    @click="copyText(licence.licence_certificate, 'Certificat copié.')"
-                  >
-                    <Copy class="h-4 w-4" />
-                    Certificat
-                  </button>
-                </div>
-              </div>
+            <div v-else class="mt-3 flex flex-wrap items-start gap-2">
+              <button type="button" class="btn-secondary px-3 py-2 text-xs" @click="openLicenceEditor(licence)">
+                Modifier
+              </button>
+              <details class="xell-more-actions">
+                <summary>Documents et autres actions</summary>
+                <div class="xell-licence-actions">
+                  <div class="xell-licence-action-group">
+                    <span class="xell-licence-action-title">Licence</span>
+                    <div class="xell-licence-action-buttons">
+                      <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="archiveBusyId !== null" @click="archiveLicence(licence)">Archiver</button>
+                      <button
+                        type="button"
+                        class="btn-secondary px-3 py-2 text-xs"
+                        :disabled="!licence.licence_certificate"
+                        @click="copyText(licence.licence_certificate, 'Certificat copié.')"
+                      >
+                        <Copy class="h-4 w-4" />
+                        Certificat
+                      </button>
+                    </div>
+                  </div>
 
-              <div class="xell-licence-action-group">
-                <span class="xell-licence-action-title">Documents</span>
-                <div class="xell-licence-action-buttons">
-                  <button type="button" class="btn-secondary px-3 py-2 text-xs" @click="openDocument(licence, 'devis')">
-                    Devis
-                  </button>
-                  <button type="button" class="btn-secondary px-3 py-2 text-xs" @click="openDocument(licence, 'contrat')">
-                    Contrat
-                  </button>
-                  <button type="button" class="btn-secondary px-3 py-2 text-xs" @click="prepareOnboardingEmail(licence)">
-                    Outlook
-                  </button>
-                  <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="sendingEmailId === licence.id" @click="sendOnboardingEmail(licence)">
-                    <Send class="h-4 w-4" />
-                    {{ sendingEmailId === licence.id ? '...' : 'Envoyer depuis Saytu' }}
-                  </button>
-                </div>
-              </div>
+                  <div class="xell-licence-action-group">
+                    <span class="xell-licence-action-title">Documents</span>
+                    <div class="xell-licence-action-buttons">
+                      <button type="button" class="btn-secondary px-3 py-2 text-xs" @click="openDocument(licence, 'devis')">
+                        Devis
+                      </button>
+                      <button type="button" class="btn-secondary px-3 py-2 text-xs" @click="openDocument(licence, 'contrat')">
+                        Contrat
+                      </button>
+                      <button type="button" class="btn-secondary px-3 py-2 text-xs" @click="prepareOnboardingEmail(licence)">
+                        Outlook
+                      </button>
+                      <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="sendingEmailId === licence.id" @click="sendOnboardingEmail(licence)">
+                        <Send class="h-4 w-4" />
+                        {{ sendingEmailId === licence.id ? '...' : 'Envoyer depuis Saytu' }}
+                      </button>
+                    </div>
+                  </div>
 
-              <div class="xell-licence-action-group">
-                <span class="xell-licence-action-title">Abonnement</span>
-                <div class="xell-licence-action-buttons">
-                  <button type="button" class="btn-secondary px-3 py-2 text-xs" @click="renewLicence(licence)">
-                    +12 mois
-                  </button>
-                  <button
-                    v-if="licence.statut !== 'suspendue'"
-                    type="button"
-                    class="btn-secondary px-3 py-2 text-xs text-amber-700"
-                    :disabled="suspensionNoticeLoadingId === licence.id"
-                    @click="sendSuspensionNotice(licence)"
-                  >
-                    {{ suspensionNoticeLoadingId === licence.id ? '...' : 'Préavis 7j' }}
-                  </button>
-                  <button
-                    type="button"
-                    class="btn-secondary px-3 py-2 text-xs"
-                    :class="licence.statut === 'suspendue' ? 'text-emerald-700' : 'text-red-700'"
-                    @click="toggleLicenceStatus(licence)"
-                  >
-                    {{ licence.statut === 'suspendue' ? 'Réactiver' : 'Suspendre' }}
-                  </button>
-                </div>
-              </div>
+                  <div class="xell-licence-action-group">
+                    <span class="xell-licence-action-title">Abonnement</span>
+                    <div class="xell-licence-action-buttons">
+                      <button type="button" class="btn-secondary px-3 py-2 text-xs" @click="renewLicence(licence)">
+                        +12 mois
+                      </button>
+                      <button
+                        v-if="licence.statut !== 'suspendue'"
+                        type="button"
+                        class="btn-secondary px-3 py-2 text-xs text-amber-700"
+                        :disabled="suspensionNoticeLoadingId === licence.id"
+                        @click="sendSuspensionNotice(licence)"
+                      >
+                        {{ suspensionNoticeLoadingId === licence.id ? '...' : 'Préavis 7j' }}
+                      </button>
+                      <button
+                        type="button"
+                        class="btn-secondary px-3 py-2 text-xs"
+                        :class="licence.statut === 'suspendue' ? 'text-emerald-700' : 'text-red-700'"
+                        @click="toggleLicenceStatus(licence)"
+                      >
+                        {{ licence.statut === 'suspendue' ? 'Réactiver' : 'Suspendre' }}
+                      </button>
+                    </div>
+                  </div>
 
-              <div class="xell-licence-action-group">
-                <span class="xell-licence-action-title">Accès</span>
-                <div class="xell-licence-action-buttons">
-                  <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="resetAdminAccessLoadingId === licence.id" @click="resetTenantAdminAccess(licence)">
-                    <KeyRound class="h-4 w-4" />
-                    {{ resetAdminAccessLoadingId === licence.id ? '...' : 'Réinitialiser accès' }}
-                  </button>
+                  <div class="xell-licence-action-group">
+                    <span class="xell-licence-action-title">Accès</span>
+                    <div class="xell-licence-action-buttons">
+                      <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="resetAdminAccessLoadingId === licence.id" @click="resetTenantAdminAccess(licence)">
+                        <KeyRound class="h-4 w-4" />
+                        {{ resetAdminAccessLoadingId === licence.id ? '...' : 'Réinitialiser accès' }}
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </div>
+              </details>
             </div>
           </article>
 
@@ -1249,7 +1259,7 @@
 
 <script setup>
 import { usePageReactivation } from '@/composables/usePageReactivation'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import {
   AlertTriangle,
   Archive,
@@ -1473,56 +1483,16 @@ const supportTickets = computed(() => Array.isArray(saasCommerce.support_tickets
 const securityEvents = computed(() => Array.isArray(saasCommerce.security_events) ? saasCommerce.security_events : [])
 const tenantBackups = computed(() => Array.isArray(saasCommerce.backups) ? saasCommerce.backups : [])
 const productionChecks = computed(() => Array.isArray(productionMonitoring.checks) ? productionMonitoring.checks : [])
-const adminBlocks = computed(() => [
-  {
-    index: 1,
-    id: 'sante-saas',
-    label: 'Santé SaaS',
-    value: `${saasHealth.summary.ready_clients || 0}/${saasHealth.summary.total_clients || 0} prêt(s)`,
-  },
-  {
-    index: 2,
-    id: 'supervision-production',
-    label: 'Supervision',
-    value: productionMonitoring.status_label || 'À vérifier',
-  },
-  {
-    index: 3,
-    id: 'pilotage-commercial',
-    label: 'Commercial',
-    value: `${saasCommerce.summary.unpaid_count || 0} impayé(s)`,
-  },
-  {
-    index: 4,
-    id: 'centre-actions',
-    label: 'Actions licences',
-    value: `${licenceActionTotal.value || 0} action(s)`,
-  },
-  {
-    index: 5,
-    id: 'demandes-demo',
-    label: 'Demandes démo',
-    value: `${demoRequests.value.length} prospect(s)`,
-  },
-  {
-    index: 6,
-    id: 'configuration-email',
-    label: 'Email SMTP',
-    value: emailSettings.configured ? 'SMTP prêt' : 'À configurer',
-  },
-  {
-    index: 7,
-    id: 'onboarding-client',
-    label: 'Onboarding',
-    value: activeOnboarding.value ? `${activeOnboarding.value.progress || 0}%` : 'Pack client',
-  },
-  {
-    index: 8,
-    id: 'formulaire-licence',
-    label: 'Formulaire',
-    value: editingId.value ? 'Édition licence' : 'Nouvelle licence',
-  },
-])
+const adminAreas = [
+  { id: 'licences', label: 'Licences clients' },
+  { id: 'suivi', label: 'Renouvellements et demandes' },
+  { id: 'facturation', label: 'Facturation et support' },
+  { id: 'technique', label: 'Réglages techniques' },
+]
+const activeArea = ref('licences')
+const licenceEditorOpen = ref(false)
+const licenceEditorBack = ref(null)
+const licenceSearch = ref(null)
 
 const saasHealthCards = computed(() => [
   {
@@ -2013,6 +1983,31 @@ async function resetTenantAdminAccess(licence) {
   }
 }
 
+// Affiche le formulaire depuis la liste, les échéances ou les actions à traiter.
+async function showLicenceEditor() {
+  activeArea.value = 'licences'
+  licenceEditorOpen.value = true
+  await nextTick()
+  licenceEditorBack.value?.focus()
+}
+
+// Replace le focus sur la recherche après la fermeture du formulaire.
+async function closeLicenceEditor() {
+  licenceEditorOpen.value = false
+  await nextTick()
+  licenceSearch.value?.focus()
+}
+
+function openLicenceEditor(licence) {
+  editLicence(licence)
+  showLicenceEditor()
+}
+
+function startNewLicence() {
+  resetForm()
+  showLicenceEditor()
+}
+
 function editLicence(licence) {
   editingId.value = licence.id
   const cycle = licence.billing_cycle || 'mensuel'
@@ -2061,6 +2056,7 @@ function startLicenceFromLead(lead) {
   })
   ensureSelectableDefaults()
   applyPlanModules()
+  showLicenceEditor()
   toast.info('Demande chargée. Vérifiez l’offre puis créez la licence.')
 }
 
@@ -3216,67 +3212,41 @@ usePageReactivation(loadDashboard)
 }
 
 .xell-admin-nav {
-  display: grid;
-  gap: 0.65rem;
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-}
-
-.xell-admin-nav-card {
   display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.xell-admin-nav-card,
+.xell-more-actions > summary {
   border: 1px solid var(--saytu-border, #e2e8f0);
-  border-radius: 1rem;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--saytu-surface, #ffffff) 88%, var(--saytu-focus, #22d3ee) 12%),
-    color-mix(in srgb, var(--saytu-surface, #ffffff) 96%, var(--saytu-primary, #0ea5e9) 4%)
-  );
-  color: var(--saytu-shell-text, #082f49);
-  padding: 0.65rem 0.75rem;
-  text-decoration: none;
-  transition: 160ms ease;
+  border-radius: 0.65rem;
+  background: var(--saytu-surface, #ffffff);
+  color: var(--saytu-shell-text, #0f172a);
+  padding: 0.55rem 0.8rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
 }
 
-.xell-admin-nav-card:hover {
-  border-color: color-mix(in srgb, var(--saytu-primary, #0ea5e9) 55%, var(--saytu-border, #bae6fd));
-  transform: translateY(-1px);
-  box-shadow: 0 12px 28px rgb(14 165 233 / 0.12);
+.xell-admin-nav-card[aria-current='true'] {
+  border-color: var(--saytu-primary, #2563eb);
+  background: var(--saytu-primary-soft, #dbeafe);
+  color: var(--saytu-shell-text, #0f172a);
 }
 
-.xell-admin-nav-index,
-.xell-section-kicker {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  border: 1px solid color-mix(in srgb, var(--saytu-primary, #0ea5e9) 45%, var(--saytu-border, #bae6fd));
-  background: color-mix(in srgb, var(--saytu-focus, #22d3ee) 18%, var(--saytu-surface, #ffffff));
-  color: var(--saytu-primary-hover, #0284c7);
-  font-weight: 900;
+.xell-admin-nav-card:focus-visible,
+.xell-more-actions > summary:focus-visible {
+  outline: 2px solid var(--saytu-primary, #2563eb);
+  outline-offset: 2px;
 }
 
-.xell-admin-nav-index {
-  width: 2rem;
-  height: 2rem;
-  border-radius: 0.8rem;
-  font-size: 0.78rem;
+.xell-more-actions[open] {
+  flex-basis: 100%;
 }
 
 .xell-panel-title {
   min-width: 0;
-}
-
-.xell-section-kicker {
-  width: max-content;
-  margin-bottom: 0.35rem;
-  border-radius: 999px;
-  padding: 0.18rem 0.55rem;
-  font-size: 0.65rem;
-  letter-spacing: 0.12em;
-  line-height: 1.2;
-  text-transform: uppercase;
 }
 
 .xell-select {
