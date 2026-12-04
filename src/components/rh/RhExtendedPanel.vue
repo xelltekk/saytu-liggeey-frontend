@@ -283,7 +283,7 @@
     <template v-else-if="section === 'paie'">
       <div v-if="canManage" class="grid gap-4 xl:grid-cols-[minmax(420px,520px)_1fr]">
         <div class="space-y-4">
-          <form class="panel grid gap-3 sm:grid-cols-2" @submit.prevent="generateBulletin">
+          <form class="panel grid gap-3 sm:grid-cols-2" ref="paieEditor" @submit.prevent="generateBulletin">
             <div class="sm:col-span-2">
               <h3 class="title">Generer une fiche de paie</h3>
               <p class="mt-1 text-sm text-slate-500">Saytu calcule le brut, les retenues, le net a payer et cree le PDF.</p>
@@ -295,6 +295,8 @@
               </select>
             </label>
             <label class="field-label">Periode<input v-model="paieForm.periode" type="month" class="input" required /></label>
+            <label class="field-label">Date de paiement<input v-model="paieForm.date_paiement" type="date" class="input" required /></label>
+            <button type="button" class="btn-secondary sm:col-span-2" :disabled="paieBusy || !paieForm.employe_id || !paieForm.periode" @click="chargerVariables">Importer les variables du mois</button>
             <label class="field-label">Mode paiement
               <select v-model="paieForm.mode_paiement" class="input">
                 <option value="virement">Virement</option><option value="especes">Especes</option><option value="cheque">Cheque</option><option value="wave">Wave</option><option value="orange_money">Orange Money</option><option value="free_money">Free Money</option><option value="autre">Autre</option>
@@ -303,10 +305,23 @@
             <label class="field-label">Salaire de base<input v-model.number="paieForm.salaire_base" type="number" min="0" step="1" class="input" required /></label>
             <label class="field-label">Primes<input v-model.number="paieForm.primes" type="number" min="0" step="1" class="input" /></label>
             <label class="field-label">Indemnites<input v-model.number="paieForm.indemnites" type="number" min="0" step="1" class="input" /></label>
-            <label class="field-label">Heures supp.<input v-model.number="paieForm.heures_supplementaires" type="number" min="0" step="1" class="input" /></label>
+            <label class="field-label">Heures supplémentaires (minutes)<input v-model.number="paieForm.minutes_supplementaires" type="number" min="0" max="44640" step="1" class="input" /></label>
+            <label class="field-label">Heures supplémentaires (montant)<input v-model.number="paieForm.heures_supplementaires" type="number" min="0" step="1" class="input" /></label>
             <label class="field-label">Retenues<input v-model.number="paieForm.retenues" type="number" min="0" step="1" class="input" /></label>
             <label class="field-label">Avances<input v-model.number="paieForm.avances" type="number" min="0" step="1" class="input" /></label>
             <label class="field-label sm:col-span-2">Cotisations salariales<input v-model.number="paieForm.cotisations_salariales" type="number" min="0" step="1" class="input" /></label>
+            <details class="rounded-lg border border-slate-200 p-3 sm:col-span-2">
+              <summary class="cursor-pointer font-semibold">Impôts et cotisations détaillés</summary>
+              <p class="mt-2 text-sm text-slate-600">Reportez les bases et montants vérifiés. Pour une cotisation, renseignez le taux applicable si vous souhaitez calculer son montant.</p>
+              <div v-for="rubrique in rubriquesPaie" :key="rubrique.id" class="mt-3 grid items-end gap-2 rounded border border-slate-100 p-2 sm:grid-cols-3">
+                <strong class="text-sm sm:col-span-3">{{ rubrique.label }}</strong>
+                <label class="field-label">Base<input v-model.number="paieForm.bases[rubrique.id]" type="number" min="0" step="0.01" class="input" /></label>
+                <label v-if="rubrique.id !== 'ir' && rubrique.id !== 'trimf'" class="field-label">Taux (%)<input v-model.number="paieForm.taux[rubrique.id]" type="number" min="0" max="100" step="0.0001" class="input" /></label>
+                <label v-if="tauxSaisi(rubrique.id)" class="field-label">Montant calculé<output class="input">{{ montantPaie(rubrique.id) }}</output></label>
+                <label v-else class="field-label">Montant<input v-model.number="paieForm[rubrique.id]" type="number" min="0" step="0.01" class="input" /></label>
+              </div>
+              <label class="field-label mt-3">Référence du calcul<input v-model="paieForm.reference_calcul" class="input" maxlength="180" placeholder="Barème utilisé ou référence de l’état de paie" /></label>
+            </details>
             <div class="rounded-lg border border-slate-200 bg-slate-50 p-3 sm:col-span-2">
               <div class="grid grid-cols-3 gap-2 text-sm">
                 <div><span class="block text-xs uppercase text-slate-500">Brut</span><strong>{{ money(paiePreview.brut) }}</strong></div>
@@ -315,7 +330,7 @@
               </div>
             </div>
             <textarea v-model="paieForm.notes" rows="2" class="input sm:col-span-2" placeholder="Notes internes ou mention sur la paie"></textarea>
-            <button class="btn-primary sm:col-span-2">Generer et publier le bulletin</button>
+            <button class="btn-primary sm:col-span-2" :disabled="paieBusy">Enregistrer le brouillon</button>
           </form>
 
           <form class="panel grid gap-3" @submit.prevent="uploadBulletin">
@@ -366,7 +381,15 @@
               <td><strong class="text-green-700">{{ b.net_a_payer ? money(b.net_a_payer) : '-' }}</strong></td>
               <td>{{ date(b.published_at || b.created_at) }}</td>
               <td><span class="badge" :class="b.source === 'genere' ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-700'">{{ b.source_libelle || 'Publie' }}</span><p class="text-xs text-slate-400">{{ b.taille_libelle || '-' }}</p></td>
-              <td><button class="btn-secondary" @click="download('/rh/paie/bulletins/', b)">Telecharger</button></td>
+              <td>
+                <div v-if="canManage" class="mb-1 text-xs font-semibold">{{ { brouillon: 'Brouillon', valide: 'Validé', remis: 'Remis' }[b.etat_paie] }}</div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" class="btn-secondary" @click="download('/rh/paie/bulletins/', b)">Télécharger</button>
+                  <button v-if="canManage && b.etat_paie === 'brouillon'" type="button" class="btn-secondary" @click="modifierBrouillon(b)">Modifier</button>
+                  <button v-if="canManage && b.etat_paie === 'brouillon'" type="button" class="btn-secondary" :disabled="paieBusy" @click="changerEtatPaie(b, 'valider')">Valider</button>
+                  <button v-if="canManage && b.etat_paie === 'valide'" type="button" class="btn-primary" :disabled="paieBusy" @click="changerEtatPaie(b, 'remettre')">Remettre au salarié</button>
+                </div>
+              </td>
             </tr>
             <tr v-if="!bulletins.length"><td colspan="9" class="empty">Aucun bulletin de paie.</td></tr>
           </tbody>
@@ -465,6 +488,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import api from '@/services/api'
 import { useToast } from '@/composables/useToast'
 import FileTable from './RhFileTable.vue'
+import { useConfirm } from '@/composables/useConfirm'
 const props = defineProps({ section: String, canManage: Boolean, employes: { type: Array, default: () => [] }, postes: { type: Array, default: () => [] } })
 const toast = useToast(), offres = ref([]), candidats = ref([]), objectifs = ref([]), evaluations = ref([]), documents = ref([]), bulletins = ref([]), formations = ref([]), inscriptions = ref([])
 const contrats = ['cdi', 'cdd', 'stage', 'prestation', 'journalier'], candidatStatuts = ['nouveau', 'preselectionne', 'entretien', 'offre', 'embauche', 'refuse'], documentTypes = ['contrat', 'identite', 'politique', 'evaluation', 'autre']
@@ -473,7 +497,16 @@ const offreForm = reactive({ poste_id: null, titre: '', description: '', type_co
 const objectifForm = reactive({ employe_id: null, titre: '', description: '', date_debut: '', date_fin: '', cible: null, realise: 0, unite: '%', statut: 'en_cours' }), evaluationForm = reactive({ employe_id: null, periode_debut: '', periode_fin: '', note: null, statut: 'brouillon', commentaire: '' })
 const performanceSearch = ref(''), performanceFilter = ref('')
 const documentForm = reactive({ employe_id: null, type: 'autre', titre: '', date_document: '', date_expiration: '', statut: 'valide', description: '', visible_employe: false, fichier: null }), documentFilters = reactive({ search: '', type: '', statut: '', expiration: '' }), bulletinForm = reactive({ employe_id: null, periode: '', fichier: null }), bulletinFilters = reactive({ search: '', employe_id: null, annee: '', periode: '' })
-const paieForm = reactive({ employe_id: null, periode: new Date().toISOString().slice(0, 7), salaire_base: 0, primes: 0, indemnites: 0, heures_supplementaires: 0, retenues: 0, avances: 0, cotisations_salariales: 0, mode_paiement: 'virement', notes: '' })
+const rubriquesPaie = [
+  { id: 'ir', label: 'Impôt sur le revenu (IR)' }, { id: 'trimf', label: 'TRIMF' },
+  { id: 'ipres_salariale', label: 'IPRES · Part salariale' }, { id: 'ipm_salariale', label: 'IPM · Part salariale' },
+  { id: 'ipres_patronale', label: 'IPRES · Part patronale' }, { id: 'css_patronale', label: 'CSS · Part patronale' },
+  { id: 'ipm_patronale', label: 'IPM · Part patronale' },
+]
+const { confirm: confirmPaie } = useConfirm()
+const paieEditor = ref(null)
+const paieBusy = ref(false)
+const paieForm = reactive(paieVide())
 const formationForm = reactive({ titre: '', organisme: '', date_debut: '', date_fin: '', duree_heures: null, statut: 'ouverte', description: '' }), formationFilters = reactive({ search: '', statut: '', annee: '' }), inscriptionForm = reactive({ formation_id: null, employe_id: null }), inscriptionFilters = reactive({ search: '', employe_id: null, formation_id: null, statut: '' })
 function nom(e) { return e ? `${e.prenom || ''} ${e.nom || ''}`.trim() : '-' } function date(v) { return v ? new Date(v).toLocaleDateString('fr-FR') : '-' } function normalizeDate(v) { return v ? String(v).slice(0, 10) : null } function progression(o) { return Math.min(100, Math.round((Number(o.realise) / Math.max(1, Number(o.cible))) * 100)) } function money(v) { return new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(Number(v || 0))  }
 function statusLabel(s) { return { nouveau: 'Nouveau', preselectionne: 'Preselection', entretien: 'Entretien', offre: 'Offre', embauche: 'Embauche', refuse: 'Refuse' }[s] || s || '-' }
@@ -497,6 +530,7 @@ const currentMonth = new Date().toISOString().slice(0, 7)
 const paiePreview = computed(() => {
   const brut = Number(paieForm.salaire_base || 0) + Number(paieForm.primes || 0) + Number(paieForm.indemnites || 0) + Number(paieForm.heures_supplementaires || 0)
   const retenues = Number(paieForm.retenues || 0) + Number(paieForm.avances || 0) + Number(paieForm.cotisations_salariales || 0)
+    + ['ir', 'trimf', 'ipres_salariale', 'ipm_salariale'].reduce((sum, id) => sum + montantPaie(id), 0)
   return { brut, retenues, net: Math.max(0, brut - retenues) }
 })
 const payrollCards = computed(() => {
@@ -542,7 +576,7 @@ function trainingProgressClass(item) {
   return 'bg-blue-600'
 }
 async function load() { const s = props.section; if (s === 'recrutement' && props.canManage) [offres.value, candidats.value] = await Promise.all([api.get('/rh/recrutement/offres').then(r => r.data), api.get('/rh/recrutement/candidats').then(r => r.data)]); if (s === 'performance') [objectifs.value, evaluations.value] = await Promise.all([api.get('/rh/performance/objectifs').then(r => r.data), api.get('/rh/performance/evaluations').then(r => r.data)]); if (s === 'documents') documents.value = (await api.get('/rh/documents', { params: documentFilters })).data; if (s === 'paie') bulletins.value = (await api.get('/rh/paie/bulletins', { params: bulletinFilters })).data; if (s === 'formations') [formations.value, inscriptions.value] = await Promise.all([api.get('/rh/formations', { params: formationFilters }).then(r => r.data), api.get('/rh/formations/inscriptions', { params: inscriptionFilters }).then(r => r.data)]) }
-async function act(fn, message) { try { await fn(); toast.success(message); await load() } catch (e) { toast.error(e.response.data.message || Object.values(e.response.data.errors || {})[0]?.[0] || 'Action impossible.') } }
+async function act(fn, message) { try { await fn(); toast.success(message); await load() } catch (e) { toast.error(e.response?.data?.message || Object.values(e.response?.data?.errors || {})[0]?.[0] || 'Action impossible.') } }
 const saveOffre = () => act(() => api.post('/rh/recrutement/offres', offreForm), 'Offre créée.')
 const saveCandidat = () => act(() => api.post('/rh/recrutement/candidats', candidatForm), 'Candidat ajouté.')
 const updateCandidat = c => act(() => api.put(`/rh/recrutement/candidats/${c.id}`, { statut: c.statut }), 'Pipeline actualisé.')
@@ -553,8 +587,81 @@ function formData(obj) { const f = new FormData(); Object.entries(obj).forEach((
 const uploadDocument = () => act(() => api.post('/rh/documents', formData(documentForm), { headers: { 'Content-Type': 'multipart/form-data' } }).then(() => Object.assign(documentForm, { employe_id: null, type: 'autre', titre: '', date_document: '', date_expiration: '', statut: 'valide', description: '', visible_employe: false, fichier: null })), 'Document depose.')
 const updateDocument = d => act(() => api.put(`/rh/documents/${d.id}`, { employe_id: d.employe_id || null, type: d.type, titre: d.titre, date_document: normalizeDate(d.date_document), date_expiration: normalizeDate(d.date_expiration), statut: d.statut, description: d.description || '', visible_employe: Boolean(d.visible_employe) }), 'Document mis a jour.')
 const uploadBulletin = () => act(() => api.post('/rh/paie/bulletins', formData(bulletinForm), { headers: { 'Content-Type': 'multipart/form-data' } }).then(() => Object.assign(bulletinForm, { employe_id: null, periode: '', fichier: null })), 'Bulletin publie.')
-const generateBulletin = () => act(() => api.post('/rh/paie/generer-bulletin', { ...paieForm }).then(() => resetPaieForm()), 'Fiche de paie generee.')
-function resetPaieForm() { Object.assign(paieForm, { employe_id: null, periode: currentMonth, salaire_base: 0, primes: 0, indemnites: 0, heures_supplementaires: 0, retenues: 0, avances: 0, cotisations_salariales: 0, mode_paiement: 'virement', notes: '' }) }
+// Initialise le bulletin avec une période et des rubriques indépendantes.
+function paieVide() {
+  return { employe_id: null, periode: new Date().toISOString().slice(0, 7), date_paiement: '',
+    salaire_base: 0, primes: 0, indemnites: 0, heures_supplementaires: 0, minutes_supplementaires: 0,
+    retenues: 0, avances: 0, cotisations_salariales: 0, mode_paiement: 'virement', notes: '', reference_calcul: '',
+    bases: {}, taux: {}, ...Object.fromEntries(rubriquesPaie.map(({ id }) => [id, 0])) }
+}
+
+function tauxSaisi(id) { return paieForm.taux[id] != null && paieForm.taux[id] !== '' }
+
+// Applique le taux fourni sur la base indiquée, à l’identique de l’API.
+function montantPaie(id) {
+  if (!tauxSaisi(id)) return Number(paieForm[id] || 0)
+  return Math.round(Number(paieForm.bases[id] || 0) * Number(paieForm.taux[id]) + Number.EPSILON) / 100
+}
+
+// Reprend les variables enregistrées, avec la durée des heures supplémentaires.
+async function chargerVariables() {
+  const params = { employe_id: paieForm.employe_id, periode: paieForm.periode }
+  paieBusy.value = true
+  try {
+    const { data } = await api.get('/rh/paie/variables', { params })
+    if (paieForm.employe_id !== params.employe_id || paieForm.periode !== params.periode) return
+    if (!data.variables) return toast.info('Aucune préparation enregistrée pour cette période.')
+    for (const key of ['primes', 'avances', 'minutes_supplementaires']) paieForm[key] = Number(data.variables[key])
+    toast.success('Variables importées.')
+  } catch (e) {
+    toast.error(e.response?.data?.message || 'Variables indisponibles.')
+  } finally {
+    paieBusy.value = false
+  }
+}
+
+// Rouvre la saisie du bulletin encore modifiable.
+function modifierBrouillon(bulletin) {
+  const values = paieVide()
+  for (const key of Object.keys(values)) {
+    if (bulletin[key] != null) values[key] = bulletin[key]
+  }
+  for (const key of ['date_paiement', 'minutes_supplementaires', 'reference_calcul']) values[key] = bulletin.details?.[key] ?? values[key]
+  for (const { id } of rubriquesPaie) {
+    values[id] = Number(bulletin.details?.rubriques?.[id]?.montant ?? 0)
+    values.bases[id] = bulletin.details?.rubriques?.[id]?.base
+    values.taux[id] = bulletin.details?.rubriques?.[id]?.taux
+  }
+  Object.assign(paieForm, values)
+  paieEditor.value?.scrollIntoView({ block: 'start' })
+}
+
+// Enregistre le brouillon ou applique une transition après confirmation.
+async function generateBulletin() {
+  if (paieBusy.value) return
+  paieBusy.value = true
+  try {
+    await act(() => api.post('/rh/paie/generer-bulletin', paieForm).then(() => Object.assign(paieForm, paieVide())), 'Brouillon enregistré.')
+  } finally {
+    paieBusy.value = false
+  }
+}
+
+async function changerEtatPaie(bulletin, action) {
+  if (paieBusy.value) return
+  paieBusy.value = true
+  try {
+    const valider = action === 'valider'
+    if (!await confirmPaie({
+      title: valider ? 'Valider le bulletin' : 'Remettre le bulletin',
+      message: valider ? 'Confirmez que les bases, retenues et montants ont été vérifiés. La validation fige le PDF.' : 'Le salarié pourra télécharger le PDF dans son espace Saytu.',
+      confirmLabel: valider ? 'Valider' : 'Remettre',
+    })) return
+    await act(() => api.put(`/rh/paie/bulletins/${bulletin.id}/${action}`), valider ? 'Bulletin validé.' : 'Bulletin remis dans Saytu.')
+  } finally {
+    paieBusy.value = false
+  }
+}
 const saveFormation = () => act(() => api.post('/rh/formations', formationForm).then(() => Object.assign(formationForm, { titre: '', organisme: '', date_debut: '', date_fin: '', duree_heures: null, statut: 'ouverte', description: '' })), 'Formation creee.')
 const updateFormation = f => act(() => api.put(`/rh/formations/${f.id}`, { titre: f.titre, organisme: f.organisme || '', date_debut: normalizeDate(f.date_debut), date_fin: normalizeDate(f.date_fin), duree_heures: f.duree_heures || null, statut: f.statut, description: f.description || '' }), 'Formation mise a jour.')
 const assignFormation = () => act(() => api.post(`/rh/formations/${inscriptionForm.formation_id}/inscriptions`, { employe_id: inscriptionForm.employe_id }), 'Employé inscrit.')
