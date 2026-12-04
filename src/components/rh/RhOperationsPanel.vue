@@ -1,0 +1,235 @@
+<template>
+  <section class="space-y-4 rounded-lg border border-slate-200 bg-white p-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 class="text-lg font-bold text-slate-900">{{ titles[mode] }}</h2>
+      <label v-if="monthly" class="flex items-center gap-2 text-sm">
+        Mois
+        <input v-model="month" type="month" class="input w-auto" :disabled="loading || !!busy || hasChanges" @change="load()" />
+      </label>
+    </div>
+    <p v-if="loading" role="status">Chargement…</p>
+    <div v-else-if="error" role="alert" class="flex flex-wrap items-center gap-3">
+      <span>{{ error }}</span>
+      <button type="button" class="btn-secondary" @click="load(page)">Réessayer</button>
+    </div>
+    <template v-else-if="mode === 'dossier'">
+      <div class="grid gap-3 sm:grid-cols-2">
+        <section v-for="group in dossierGroups" :key="group.key" class="rounded-md border border-slate-200 p-3">
+          <h3 class="font-semibold">{{ group.label }}</h3>
+          <p v-if="!group.items.length" class="mt-2 text-sm text-slate-600">Aucun élément.</p>
+          <ul v-else class="mt-2 divide-y divide-slate-100 text-sm">
+            <li v-for="item in group.items" :key="item.id" class="flex flex-wrap items-center justify-between gap-1 py-2">
+              <span>{{ item.label }}</span>
+              <button v-if="group.key === 'documents'" type="button" class="text-blue-700 underline" :disabled="!!busy"
+                      @click="downloadDocument(item)">Télécharger</button>
+              <span v-else class="text-slate-600">{{ item.detail }}</span>
+            </li>
+          </ul>
+        </section>
+      </div>
+    </template>
+    <template v-else-if="mode === 'conges-equipe'">
+      <p class="text-sm text-slate-600">Donnez votre avis sur les demandes de votre équipe. La direction prend la décision finale.</p>
+      <p v-if="!data.demandes?.length" class="text-sm text-slate-600">Aucune demande d’équipe en attente.</p>
+      <ul v-else class="divide-y divide-slate-100">
+        <li v-for="item in data.demandes" :key="item.id" class="flex flex-wrap items-center justify-between gap-3 py-3">
+          <div>
+            <strong>{{ staffName(item.employe) }}</strong>
+            <p class="text-sm">{{ item.type_conge?.libelle || 'Congé' }} · {{ dateText(item.date_debut) }} – {{ dateText(item.date_fin) }}</p>
+          </div>
+          <span v-if="item.avis_responsable" class="text-sm">Avis {{ avisLabel(item.avis_responsable) }}</span>
+          <div v-else class="flex flex-wrap gap-2">
+            <button type="button" class="btn-secondary" :disabled="!!busy" @click="giveOpinion(item, 'favorable')">Favorable</button>
+            <button type="button" class="btn-secondary" :disabled="!!busy" @click="giveOpinion(item, 'defavorable')">Défavorable</button>
+          </div>
+        </li>
+      </ul>
+      <div v-if="data.dernier > 1" class="flex gap-2">
+        <button type="button" class="btn-secondary" :disabled="page <= 1 || !!busy" @click="load(page - 1)">Précédent</button>
+        <button type="button" class="btn-secondary" :disabled="page >= data.dernier || !!busy" @click="load(page + 1)">Suivant</button>
+      </div>
+    </template>
+    <template v-else-if="mode === 'preparation-paie'">
+      <p class="text-sm text-slate-600">Vérifiez les pointages et préparez les variables du mois avant de générer les bulletins.</p>
+      <button type="button" class="btn-secondary" :disabled="!data.lignes?.length || !!busy || hasChanges" @click="exportPayroll">Exporter les lignes enregistrées</button>
+      <p v-if="hasChanges" class="text-sm text-slate-600">Enregistrez les lignes modifiées pour pouvoir les exporter.</p>
+      <p v-if="!data.lignes?.length">Aucun salarié pour ce mois.</p>
+      <form v-for="row in data.lignes" :key="row.id" class="rounded-md border border-slate-200 p-3" @submit.prevent="savePayroll(row)">
+        <strong>{{ staffName(row) }} · {{ row.matricule }}</strong>
+        <p class="text-sm text-slate-600">{{ duration(row.minutes_pointees) }} pointées · {{ row.conges_approuves }} demande(s) de congé approuvée(s)</p>
+        <div class="mt-2 grid items-end gap-2 sm:grid-cols-4">
+          <label class="text-sm">Heures supp. (minutes)<input v-model.number="row.variables.minutes_supplementaires" type="number" class="input" min="0" max="44640" required :disabled="!!busy" /></label>
+          <label class="text-sm">Primes<input v-model.number="row.variables.primes" type="number" class="input" min="0" max="999999999999" step="0.01" required :disabled="!!busy" /></label>
+          <label class="text-sm">Avances<input v-model.number="row.variables.avances" type="number" class="input" min="0" max="999999999999" step="0.01" required :disabled="!!busy" /></label>
+          <div class="flex flex-wrap gap-2">
+            <button type="submit" class="btn-primary" :disabled="!!busy || !isDirty(row)">Enregistrer</button>
+            <button v-if="isDirty(row)" type="button" class="btn-secondary" :disabled="!!busy" @click="Object.assign(row.variables, saved[row.id])">Annuler</button>
+          </div>
+        </div>
+      </form>
+    </template>
+    <template v-else>
+      <p class="text-sm text-slate-600">Les mouvements et les congés portent sur le mois choisi. L’effectif correspond à la situation actuelle.</p>
+      <p v-if="!data.services?.length">Aucun salarié à afficher.</p>
+      <div v-else class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-slate-50"><tr>
+            <th scope="col" class="p-3">Service</th><th scope="col" class="p-3">Effectif actuel</th>
+            <th scope="col" class="p-3">Entrées</th><th scope="col" class="p-3">Sorties</th><th scope="col" class="p-3">Congés approuvés</th>
+          </tr></thead>
+          <tbody class="divide-y divide-slate-100">
+            <tr v-for="row in data.services" :key="row.id">
+              <th scope="row" class="p-3">{{ row.nom }}</th><td class="p-3">{{ row.effectif_actuel }}</td>
+              <td class="p-3">{{ row.entrees }}</td><td class="p-3">{{ row.sorties }}</td><td class="p-3">{{ row.conges_approuves }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </template>
+  </section>
+</template>
+
+<script setup>
+import { computed, onMounted, reactive, ref } from 'vue'
+import api from '@/services/api'
+import { useConfirm } from '@/composables/useConfirm'
+import { useToast } from '@/composables/useToast'
+
+const props = defineProps({ mode: { type: String, required: true }, employeeId: [String, Number] })
+const toast = useToast()
+const { confirm: askConfirm } = useConfirm()
+const titles = {
+  dossier: 'Dossier salarié',
+  'conges-equipe': 'Congés de mon équipe',
+  'preparation-paie': 'Préparation mensuelle de la paie',
+  'indicateurs-direction': 'Indicateurs de direction',
+}
+const urls = {
+  dossier: `/rh/employes/${props.employeeId}/dossier`,
+  'conges-equipe': '/rh/conges-equipe',
+  'preparation-paie': '/rh/preparation-paie',
+  'indicateurs-direction': '/rh/indicateurs-direction',
+}
+const today = new Date()
+const month = ref(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`)
+const page = ref(1)
+const loading = ref(true)
+const busy = ref(null)
+const error = ref('')
+const data = reactive({})
+const saved = reactive({})
+const monthly = computed(() => ['preparation-paie', 'indicateurs-direction'].includes(props.mode))
+const hasChanges = computed(() => (data.lignes || []).some(isDirty))
+const labels = {
+  en_attente: 'En attente', approuve: 'Approuvé', refuse: 'Refusé', annule: 'Annulé',
+  inscrit: 'Inscrit', en_cours: 'En cours', termine: 'Terminé',
+}
+const dossierGroups = computed(() => [
+  { key: 'documents', label: 'Documents récents', items: (data.documents || []).map(item => ({ id: item.id, label: item.titre })) },
+  { key: 'conges', label: 'Congés récents', items: (data.conges || []).map(item => ({
+    id: item.id, label: item.type_conge?.libelle || 'Congé',
+    detail: `${dateText(item.date_debut)} – ${dateText(item.date_fin)} · ${labels[item.statut] || item.statut}`,
+  })) },
+  { key: 'materiels', label: 'Matériel attribué', items: (data.materiels || []).map(item => ({
+    id: item.id, label: item.materiel?.libelle || 'Matériel',
+    detail: item.date_restitution_prevue ? `À restituer le ${dateText(item.date_restitution_prevue)}` : '',
+  })) },
+  { key: 'formations', label: 'Formations récentes', items: (data.formations || []).map(item => ({
+    id: item.id, label: item.formation?.titre || 'Formation', detail: labels[item.statut] || item.statut,
+  })) },
+])
+
+function staffName(person) { return [person?.prenom, person?.nom].filter(Boolean).join(' ') }
+function avisLabel(value) { return value === 'favorable' ? 'favorable' : 'défavorable' }
+function dateText(value) { return value ? String(value).slice(0, 10).split('-').reverse().join('/') : '—' }
+function duration(minutes) { return `${Math.floor(minutes / 60)} h ${minutes % 60} min` }
+function isDirty(row) { return Object.keys(row.variables).some(key => Number(row.variables[key]) !== Number(saved[row.id]?.[key])) }
+
+// Charge uniquement les données de l’écran ouvert.
+async function load(nextPage = 1) {
+  loading.value = true
+  error.value = ''
+  try {
+    const params = monthly.value ? { mois: month.value } : { page: nextPage }
+    const result = (await api.get(urls[props.mode], { params })).data
+    Object.assign(data, result)
+    for (const row of result.lignes || []) saved[row.id] = { ...row.variables }
+    page.value = result.page || 1
+  } catch (e) {
+    error.value = e.response?.data?.message || 'Impossible de charger cet écran RH.'
+  } finally {
+    loading.value = false
+  }
+}
+
+// Demande confirmation avant de transmettre l’avis définitif du responsable.
+async function giveOpinion(item, avis) {
+  if (busy.value) return
+  busy.value = item.id
+  try {
+    if (!await askConfirm({ title: 'Transmettre l’avis', message: `Confirmer l’avis ${avisLabel(avis)} pour ${staffName(item.employe)} ?`, confirmLabel: 'Transmettre' })) return
+    const result = await api.put(`/rh/conges/${item.id}/avis-responsable`, { avis })
+    item.avis_responsable = result.data.avis_responsable
+    toast.success('Avis transmis à la direction.')
+  } catch (e) {
+    toast.error(e.response?.data?.message || 'Impossible de transmettre cet avis.')
+  } finally {
+    busy.value = null
+  }
+}
+
+// Enregistre une ligne de préparation pour le mois affiché.
+async function savePayroll(row) {
+  busy.value = row.id
+  try {
+    const { data: result } = await api.put(`/rh/preparation-paie/${row.id}`, { ...row.variables, mois: month.value })
+    for (const key of Object.keys(row.variables)) row.variables[key] = result[key]
+    saved[row.id] = { ...row.variables }
+    toast.success('Variables enregistrées.')
+  } catch (e) {
+    toast.error(e.response?.data?.message || 'Impossible d’enregistrer les variables.')
+  } finally {
+    busy.value = null
+  }
+}
+
+// Télécharge un fichier déjà autorisé par l’API via le client authentifié.
+async function downloadDocument(item) {
+  busy.value = item.id
+  try {
+    const response = await api.get(`/rh/documents/${item.id}/telecharger`, { responseType: 'blob' })
+    const name = /filename="?([^";]+)"?/i.exec(response.headers['content-disposition'] || '')?.[1]
+    download(response.data, name || item.label)
+  } catch {
+    toast.error('Impossible de télécharger ce document.')
+  } finally {
+    busy.value = null
+  }
+}
+
+// Exporte les données affichées en neutralisant les formules de tableur.
+function exportPayroll() {
+  const csv = value => {
+    const text = String(value ?? '')
+    const safe = /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text
+    return '"' + safe.replaceAll('"', '""') + '"'
+  }
+  const rows = [
+    ['Matricule', 'Salarié', 'Minutes pointées', 'Demandes de congé approuvées', 'Minutes supplémentaires', 'Primes', 'Avances'],
+    ...data.lignes.map(row => [row.matricule, staffName(row), row.minutes_pointees, row.conges_approuves,
+      row.variables.minutes_supplementaires, row.variables.primes, row.variables.avances]),
+  ]
+  download(new Blob(['\uFEFF', rows.map(row => row.map(csv).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), `preparation-paie-${month.value}.csv`)
+}
+
+function download(blob, name) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+onMounted(() => load())
+</script>

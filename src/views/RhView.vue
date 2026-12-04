@@ -33,34 +33,88 @@
     <div v-if="loading" class="rounded-lg border border-slate-200 bg-white p-12 text-center text-slate-500">Chargement...</div>
 
     <template v-else-if="activeTab === 'dashboard'">
+      <section v-if="canManage && dashboardReady" class="rounded-lg border border-slate-200 bg-white p-4" aria-labelledby="rh-actions">
+        <h3 id="rh-actions" class="text-lg font-bold text-slate-900">À traiter</h3>
+        <p v-if="!actionsRh.length" class="mt-2 text-sm text-slate-600">Aucune action en attente.</p>
+        <ul v-else class="mt-2 divide-y divide-slate-100">
+          <li v-for="item in (showAllActions ? actionsRh : actionsRh.slice(0, 5))" :key="alertKey(item)">
+            <button type="button" class="flex w-full items-center justify-between gap-3 rounded-md px-2 py-3 text-left hover:bg-slate-50"
+                    @click="goToAlert(item)">
+              <span>
+                <strong class="block text-sm text-slate-900">{{ item.titre }}</strong>
+                <span class="text-sm text-slate-600">{{ item.message }}</span>
+              </span>
+              <span class="shrink-0 text-right text-xs font-semibold text-blue-700">
+                <span v-if="item.echeance" class="block text-red-700">{{ formatDate(item.echeance) }}</span>
+                Ouvrir →
+              </span>
+            </button>
+          </li>
+        </ul>
+        <button v-if="actionsRh.length > 5" type="button" class="btn-secondary mt-3" :aria-expanded="showAllActions"
+                @click="showAllActions = !showAllActions">
+          {{ showAllActions ? 'Afficher moins' : `Voir les ${actionsRh.length} actions` }}
+        </button>
+      </section>
+
+      <section v-if="canManage && dashboardReady && dashboard.date_reference" class="rounded-lg border border-slate-200 bg-white p-4" aria-labelledby="rh-echeances">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h3 id="rh-echeances" class="text-lg font-bold text-slate-900">Prochaines échéances</h3>
+          <label class="flex items-center gap-2 text-sm text-slate-700">
+            Période
+            <select v-model.number="horizonRh" aria-label="Période" class="input w-auto" @change="showAllUpcoming = false">
+              <option :value="7">7 jours</option>
+              <option :value="15">15 jours</option>
+              <option :value="30">30 jours</option>
+            </select>
+          </label>
+        </div>
+        <p v-if="!echeancesRh.length" class="mt-2 text-sm text-slate-600">Aucune échéance sur cette période.</p>
+        <ul v-else class="mt-2 divide-y divide-slate-100">
+          <li v-for="item in (showAllUpcoming ? echeancesRh : echeancesRh.slice(0, 5))" :key="alertKey(item)">
+            <button type="button" class="flex w-full items-center gap-3 rounded-md px-2 py-3 text-left hover:bg-slate-50"
+                    @click="goToAlert(item)">
+              <time :datetime="item.echeance" class="shrink-0 rounded bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-800">{{ formatDate(item.echeance) }}</time>
+              <span class="flex-1">
+                <strong class="block text-sm text-slate-900">{{ item.titre }}</strong>
+                <span class="text-sm text-slate-600">{{ item.message }}</span>
+              </span>
+              <span class="shrink-0 text-xs font-semibold text-blue-700">Ouvrir →</span>
+            </button>
+          </li>
+        </ul>
+        <button v-if="echeancesRh.length > 5" type="button" class="btn-secondary mt-3" :aria-expanded="showAllUpcoming"
+                @click="showAllUpcoming = !showAllUpcoming">
+          {{ showAllUpcoming ? 'Afficher moins' : `Voir les ${echeancesRh.length} échéances` }}
+        </button>
+        <details v-if="dashboard.delais_rappels" ref="reminderPanel" class="mt-4 border-t border-slate-200 pt-3">
+          <summary class="cursor-pointer text-sm font-semibold text-blue-700">Régler les rappels</summary>
+          <form class="mt-3 space-y-3" @submit.prevent="saveRhReminders">
+            <p class="text-sm text-slate-600">Choisissez quand l’alerte apparaît dans la cloche de notifications de la direction.</p>
+            <div class="grid gap-3 sm:grid-cols-3">
+              <label v-for="item in reminderTypes" :key="item.id" class="grid gap-1 text-sm font-medium text-slate-700">
+                {{ item.label }}
+                <select v-model.number="reminderDraft[item.id]" :aria-label="item.label" class="input" :disabled="savingReminders">
+                  <option :value="0">Le jour même</option>
+                  <option :value="7">7 jours avant</option>
+                  <option :value="15">15 jours avant</option>
+                  <option :value="30">30 jours avant</option>
+                </select>
+              </label>
+            </div>
+            <button class="btn-primary" type="submit" :disabled="savingReminders">
+              {{ savingReminders ? 'Enregistrement…' : 'Enregistrer les rappels' }}
+            </button>
+          </form>
+        </details>
+      </section>
+
       <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <div v-for="card in statCards" :key="card.label" class="rounded-lg border border-slate-200 bg-white p-4">
           <p class="text-xs uppercase text-slate-500">{{ card.label }}</p>
           <p class="mt-2 text-2xl font-bold" :class="card.color">{{ card.value }}</p>
         </div>
       </div>
-
-      <section v-if="canManage && dashboard.alertes.length" class="rounded-lg border border-slate-200 bg-white p-4">
-        <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <h3 class="font-bold text-slate-900">Alertes RH</h3>
-          <span class="text-xs font-medium uppercase text-slate-500">{{ dashboard.alertes.length }} alerte(s)</span>
-        </div>
-        <div class="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <button v-for="alerte in dashboard.alertes" :key="`${alerte.type}-${alerte.message}`"
-                  type="button"
-                  class="rounded-md border p-3 text-left transition hover:-translate-y-0.5 hover:shadow-sm"
-                  :class="alerteClass(alerte.niveau)"
-                  @click="goToAlert(alerte)">
-            <div class="flex items-start justify-between gap-3">
-              <div>
-                <p class="text-sm font-bold">{{ alerte.titre }}</p>
-                <p class="mt-1 text-sm">{{ alerte.message }}</p>
-              </div>
-              <span class="text-xs font-semibold uppercase">{{ alerte.niveau }}</span>
-            </div>
-          </button>
-        </div>
-      </section>
 
       <div class="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_420px]">
         <section class="rounded-lg border border-slate-200 bg-white p-4">
@@ -214,7 +268,7 @@
                 </div>
               </td>
               <td class="px-4 py-3"><span class="badge" :class="statusClass(c.statut)">{{ c.statut }}</span></td>
-              <td class="px-4 py-3 text-right"><div v-if="canManage && c.statut === 'en_attente'" class="flex justify-end gap-2"><button class="text-green-700" @click="openDecisionConge(c, 'approuve')">Approuver</button><button class="text-red-700" @click="openDecisionConge(c, 'refuse')">Refuser</button></div></td>
+              <td class="px-4 py-3 text-right"><p v-if="c.avis_responsable" class="mb-1 text-xs text-slate-600">Avis du responsable {{ c.avis_responsable === 'favorable' ? 'favorable' : 'défavorable' }}</p><div v-if="canManage && c.statut === 'en_attente'"  class="flex justify-end gap-2"><button class="text-green-700" @click="openDecisionConge(c, 'approuve')">Approuver</button><button class="text-red-700" @click="openDecisionConge(c, 'refuse')">Refuser</button></div></td>
             </tr>
             <tr v-if="conges.length === 0"><td colspan="8" class="px-4 py-10 text-center text-sm text-slate-400">Aucune demande.</td></tr>
           </tbody>
@@ -230,6 +284,7 @@
     <RhSchedulePanel v-else-if="activeTab === 'horaires'" :employes="employes" :departements="referentiels.departements" />
     <RhProcessPanel v-else-if="activeTab === 'processus'" :can-manage="canManage" :employes="employes" />
     <RhReportsPanel v-else-if="activeTab === 'rapports'" />
+    <RhOperationsPanel v-else-if="['conges-equipe', 'preparation-paie', 'indicateurs-direction'].includes(activeTab)" :key="activeTab" :mode="activeTab" />
     <RhAdminPanel v-else-if="activeTab === 'administration'" />
     <RhBenefitsPanel v-else-if="activeTab === 'avantages'" :can-manage="canManage" :employes="employes" />
     <RhEquipmentPanel v-else-if="activeTab === 'materiels'" :can-manage="canManage" :employes="employes" />
@@ -300,6 +355,7 @@ import RhSchedulePanel from '@/components/rh/RhSchedulePanel.vue'
 import RhProcessPanel from '@/components/rh/RhProcessPanel.vue'
 import RhReportsPanel from '@/components/rh/RhReportsPanel.vue'
 import RhSelfServicePanel from '@/components/rh/RhSelfServicePanel.vue'
+import RhOperationsPanel from '@/components/rh/RhOperationsPanel.vue'
 import RhAdminPanel from '@/components/rh/RhAdminPanel.vue'
 import RhLeaveCalendarPanel from '@/components/rh/RhLeaveCalendarPanel.vue'
 import RhBenefitsPanel from '@/components/rh/RhBenefitsPanel.vue'
@@ -321,16 +377,16 @@ const canManage = computed(() => hasAnyRole(auth.user, ['admin', 'gerant']))
 const pageSubtitle = computed(() => canManage.value ? 'Pilotage RH et gestion du personnel' : 'Votre espace employe')
 const groups = [
   { id: 'accueil', label: 'Accueil', icon: LayoutDashboard, tabs: [{ id: 'dashboard', label: 'Vue d’ensemble' }, { id: 'mon-espace', label: 'Mon espace' }] },
-  { id: 'temps', label: 'Temps & absences', icon: Clock3, tabs: [{ id: 'conges', label: 'Demandes de congés' }, { id: 'planning-conges', label: 'Planning congés' }, { id: 'presences', label: 'Présences' }, { id: 'horaires', label: 'Horaires RH', manage: true }] },
-  { id: 'personnel', label: 'Personnel', icon: UsersRound, tabs: [{ id: 'employes', label: 'Annuaire', manage: true }, { id: 'processus', label: 'Intégration & départ' }, { id: 'materiels', label: 'Matériel' }, { id: 'documents', label: 'Documents' }, { id: 'paie', label: 'Paie' }, { id: 'avantages', label: 'Avantages sociaux' }] },
+  { id: 'temps', label: 'Temps & absences', icon: Clock3, tabs: [{ id: 'conges', label: 'Demandes de congés' }, { id: 'conges-equipe', label: 'Congés de mon équipe' }, { id: 'planning-conges', label: 'Planning congés' }, { id: 'presences', label: 'Présences' }, { id: 'horaires', label: 'Horaires RH', manage: true }] },
+  { id: 'personnel', label: 'Personnel', icon: UsersRound, tabs: [{ id: 'employes', label: 'Annuaire', manage: true }, { id: 'processus', label: 'Intégration & départ' }, { id: 'materiels', label: 'Matériel' }, { id: 'documents', label: 'Documents' }, { id: 'paie', label: 'Bulletins' }, { id: 'preparation-paie', label: 'Préparation paie', manage: true }, { id: 'avantages', label: 'Avantages sociaux' }] },
   { id: 'talents', label: 'Talents', icon: BriefcaseBusiness, tabs: [{ id: 'recrutement', label: 'Recrutement', manage: true }, { id: 'performance', label: 'Performance' }, { id: 'formations', label: 'Formation' }, { id: 'certifications', label: 'Certifications' }] },
-  { id: 'configuration', label: 'Pilotage', icon: Settings2, tabs: [{ id: 'rapports', label: 'Rapports RH', manage: true }, { id: 'historique', label: 'Historique RH', manage: true }, { id: 'organisation', label: 'Organisation', manage: true }, { id: 'administration', label: 'Administration RH', manage: true }] },
+  { id: 'configuration', label: 'Pilotage', icon: Settings2, tabs: [{ id: 'indicateurs-direction', label: 'Indicateurs de direction', manage: true }, { id: 'rapports', label: 'Rapports RH', manage: true }, { id: 'historique', label: 'Historique RH', manage: true }, { id: 'organisation', label: 'Organisation', manage: true }, { id: 'administration', label: 'Administration RH', manage: true }] },
 ]
 const visibleGroups = computed(() => groups.map(group => ({ ...group, tabs: group.tabs.filter(tab => !tab.manage || canManage.value) })).filter(group => group.tabs.length))
 const activeTab = ref('dashboard')
 const activeGroup = computed(() => visibleGroups.value.find(group => group.tabs.some(tab => tab.id === activeTab.value)) || visibleGroups.value[0] || { id: 'accueil', tabs: [] })
 const loading = ref(false)
-const dashboard = reactive({ stats: {}, repartition_departements: [], prochains_conges: [], mes_conges: [], annonces: [], alertes: [], mon_profil: null })
+const dashboard = reactive({ date_reference: '', stats: {}, repartition_departements: [], prochains_conges: [], mes_conges: [], annonces: [], alertes: [], mon_profil: null })
 const referentiels = reactive({ departements: [], postes: [], types_conges: [], utilisateurs: [] })
 const employes = ref([])
 const conges = ref([])
@@ -376,6 +432,36 @@ const decisionModalTitle = computed(() => decisionForm.statut === 'approuve' ? '
 const employeModalTitle = computed(() => editingEmploye.value?.id ? 'Modifier la fiche employe' : 'Nouvel employe')
 const filteredDepartements = computed(() => { const term = organisationFilters.departements.trim().toLowerCase(); if (!term) return referentiels.departements; return referentiels.departements.filter(d => [d.code, d.libelle].some(v => String(v || '').toLowerCase().includes(term))) })
 const filteredPostes = computed(() => { const term = organisationFilters.postes.trim().toLowerCase(); if (!term) return referentiels.postes; return referentiels.postes.filter(p => [p.code, p.libelle, p.description, p.departement?.libelle].some(v => String(v || '').toLowerCase().includes(term))) })
+const dashboardReady = ref(false)
+const horizonRh = ref(30)
+const reminderTypes = [
+  { id: 'contrat', label: 'Fin de contrat' },
+  { id: 'certification', label: 'Expiration de certification' },
+  { id: 'materiel', label: 'Restitution de matériel' },
+]
+const reminderDraft = reactive({})
+const reminderPanel = ref(null)
+const savingReminders = ref(false)
+const showAllActions = ref(false)
+const showAllUpcoming = ref(false)
+
+// Garde les demandes sans date en tête, puis trie les dossiers par échéance.
+const alertesTriees = computed(() => [...dashboard.alertes].sort((a, b) =>
+  (a.echeance || '').localeCompare(b.echeance || ''),
+))
+const actionsRh = computed(() => alertesTriees.value.filter(item =>
+  !item.echeance || item.echeance < dashboard.date_reference,
+))
+const echeancesRh = computed(() => {
+  if (!dashboard.date_reference) return []
+  const limite = new Date(`${dashboard.date_reference}T00:00:00Z`)
+  limite.setUTCDate(limite.getUTCDate() + horizonRh.value)
+  const dateLimite = limite.toISOString().slice(0, 10)
+  return alertesTriees.value.filter(item =>
+    item.echeance >= dashboard.date_reference && item.echeance <= dateLimite,
+  )
+})
+
 const statCards = computed(() => [
   { label: 'Employés actifs', value: dashboard.stats.employes_actifs || 0, color: 'text-blue-700' },
   { label: 'Postes vacants', value: dashboard.stats.postes_vacants || 0, color: 'text-orange-600' },
@@ -401,7 +487,11 @@ function selectGroup(group) { if (!group.tabs.some(tab => tab.id === activeTab.v
 function groupButtonClass(group) { return activeGroup.value?.id === group.id ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-white hover:text-slate-900' }
 function tabButtonClass(tab) { return activeTab.value === tab.id ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }
 function nomEmploye(e) { return e ? `${e.prenom || ''} ${e.nom || ''}`.trim() : '-' }
-function formatDate(d) { return d ? new Date(d).toLocaleDateString('fr-FR') : '-' }
+function formatDate(d) {
+  if (!d) return '-'
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d}T00:00:00` : d
+  return new Date(date).toLocaleDateString('fr-FR')
+}
 function formatJours(value) { return new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(Number(value || 0)) }
 function roleLabel(role) { return userRoleOptions.find(item => item.value === role)?.label || 'Utilisateur Saytu' }
 function soldeDisponibleLabel(solde) { return solde.illimite ? 'Illimite' : `${formatJours(solde.disponible)} jour(s)` }
@@ -421,10 +511,41 @@ function justificatifLabel(conge) {
   if (conge.justificatif_path) return 'Depose'
   return conge.type_conge?.justificatif_requis ? 'Manquant' : 'Optionnel'
 }
-function alerteClass(niveau) { return { danger: 'border-red-200 bg-red-50 text-red-800', warning: 'border-orange-200 bg-orange-50 text-orange-800', info: 'border-blue-200 bg-blue-50 text-blue-800' }[niveau] || 'border-slate-200 bg-slate-50 text-slate-700' }
-function goToAlert(alerte) { if (alerte.action) activeTab.value = alerte.action }
-function debouncedEmployes() { clearTimeout(timer); timer = setTimeout(() => loadEmployes(1), 300) }
-async function loadDashboard() { const { data } = await api.get('/rh/dashboard'); Object.assign(dashboard, data) }
+function alertKey(item) { return `${item.type}-${item.id ?? item.message}` }
+
+// Enregistre les délais de la société et conserve la saisie si la requête échoue.
+async function saveRhReminders() {
+  savingReminders.value = true
+  try {
+    const { data } = await api.put('/rh/configuration/rappels', reminderDraft)
+    dashboard.delais_rappels = data
+    Object.assign(reminderDraft, data)
+    toast.success('Rappels RH enregistrés.')
+  } catch (error) {
+    toast.error(error.response?.data?.message || 'Impossible d’enregistrer les rappels RH.')
+  } finally {
+    savingReminders.value = false
+  }
+}
+
+// Ouvre le dossier quand son identifiant est disponible, sinon la liste concernée.
+function goToAlert(item) {
+  if (item.action === 'employes' && item.employe_id) {
+    return router.push({ name: 'rh-employe-detail', params: { id: item.employe_id } })
+  }
+  if (item.action === 'conges') {
+    congeStatus.value = 'en_attente'
+  }
+  if (item.action) activeTab.value = item.action
+}
+
+// Rafraîchit l’accueil sans écraser les choix en cours de modification.
+async function loadDashboard() {
+  const { data } = await api.get('/rh/dashboard')
+  Object.assign(dashboard, data)
+  if (data.delais_rappels && !reminderPanel.value?.open) Object.assign(reminderDraft, data.delais_rappels)
+  dashboardReady.value = true
+}
 async function loadReferentiels() { const { data } = await api.get('/rh/referentiels'); Object.assign(referentiels, data) }
 async function loadEmployes(page = 1) { const { data } = await api.get('/rh/employes', { params: { page, per_page: 20, ...employeeFilters } }); employes.value = data.data; Object.assign(employeeMeta, data) }
 async function loadConges(page = 1) { const { data } = await api.get('/rh/conges', { params: { page, per_page: 20, statut: congeStatus.value || undefined } }); conges.value = data.data; Object.assign(congeMeta, data) }

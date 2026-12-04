@@ -7,6 +7,8 @@
       <p class="mt-1 text-sm text-slate-600">Informations RH et liaison éventuelle avec un compte Saytu.</p>
     </div>
 
+    <RhOperationsPanel v-if="isEdit" :key="route.params.id" mode="dossier" :employee-id="route.params.id" />
+
     <form class="grid grid-cols-1 gap-4 rounded-3xl border border-cyan-200 bg-white p-5 shadow-sm sm:grid-cols-2" @submit.prevent="saveEmploye">
       <input v-model="form.matricule" class="input" placeholder="Matricule *" required />
       <select v-model.number="form.user_id" class="input">
@@ -17,14 +19,36 @@
       <input v-model="form.nom" class="input" placeholder="Nom *" required />
       <input v-model="form.email" type="email" class="input" placeholder="Email" />
       <input v-model="form.telephone" type="tel" data-phone-input class="input" placeholder="77 123 45 67" />
-      <input v-model="form.date_embauche" type="date" class="input" required />
-      <select v-model="form.type_contrat" class="input">
-        <option value="cdi">CDI</option>
-        <option value="cdd">CDD</option>
-        <option value="stage">Stage</option>
-        <option value="prestation">Prestation</option>
-        <option value="journalier">Journalier</option>
-      </select>
+      <label class="grid gap-1 text-sm font-medium text-slate-700">
+        Date d’embauche
+        <input v-model="form.date_embauche" type="date" class="input" required />
+      </label>
+      <label class="grid gap-1 text-sm font-medium text-slate-700">
+        Type de contrat
+        <select v-model="form.type_contrat" class="input">
+          <option value="cdi">CDI</option>
+          <option value="cdd">CDD</option>
+          <option value="stage">Stage</option>
+          <option value="prestation">Prestation</option>
+          <option value="journalier">Journalier</option>
+        </select>
+      </label>
+      <label v-if="form.type_contrat !== 'cdi' || form.date_depart" class="grid gap-1 text-sm font-medium text-slate-700">
+        {{ form.type_contrat === 'cdi' ? 'Date de départ' : 'Date de fin du contrat' }}
+        <input v-model="form.date_depart" type="date" class="input" :min="form.date_embauche" />
+      </label>
+      <label class="grid gap-1 text-sm font-medium text-slate-700">
+        Fin de période d’essai
+        <input v-model="form.fin_periode_essai" type="date" class="input" :min="form.date_embauche" />
+      </label>
+      <label class="grid gap-1 text-sm font-medium text-slate-700">
+        Responsable hiérarchique
+        <select v-model.number="form.manager_id" class="input">
+          <option :value="null">Aucun responsable</option>
+          <option v-if="form.manager_id && !(referentiels.responsables || []).some(e => e.id === form.manager_id)" :value="form.manager_id">Responsable actuel</option>
+          <option v-for="e in (referentiels.responsables || []).filter(e => String(e.id) !== String(route.params.id))" :key="e.id" :value="e.id">{{ e.prenom }} {{ e.nom }}</option>
+        </select>
+      </label>
       <select v-model.number="form.departement_id" class="input">
         <option :value="null">Service</option>
         <option v-for="departement in referentiels.departements" :key="departement.id" :value="departement.id">{{ departement.libelle }}</option>
@@ -73,6 +97,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import RhOperationsPanel from '@/components/rh/RhOperationsPanel.vue'
 import api from '@/services/api'
 import { useToast } from '@/composables/useToast'
 
@@ -103,6 +128,9 @@ function emptyEmploye() {
     email: '',
     telephone: '',
     date_embauche: new Date().toISOString().slice(0, 10),
+    date_depart: '',
+    fin_periode_essai: '',
+    manager_id: null,
     type_contrat: 'cdi',
     statut: 'actif',
     departement_id: null,
@@ -130,6 +158,8 @@ async function loadEmploye() {
     departement_id: data.departement_id || null,
     poste_id: data.poste_id || null,
     date_embauche: data.date_embauche ? String(data.date_embauche).slice(0, 10) : new Date().toISOString().slice(0, 10),
+    date_depart: data.date_depart ? String(data.date_depart).slice(0, 10) : '',
+    fin_periode_essai: data.fin_periode_essai ? String(data.fin_periode_essai).slice(0, 10) : '',
     creer_utilisateur: false,
     user_role: data.user?.role || 'commercial',
     user_password: '',
@@ -138,7 +168,7 @@ async function loadEmploye() {
 }
 
 function payload() {
-  const data = { ...form }
+  const data = { ...form, date_depart: form.date_depart || null, fin_periode_essai: form.fin_periode_essai || null }
   delete data.user
   delete data.departement
   delete data.poste
