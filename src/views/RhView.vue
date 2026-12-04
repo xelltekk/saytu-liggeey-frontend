@@ -279,7 +279,7 @@
     <RhLeaveCalendarPanel v-else-if="activeTab === 'planning-conges'" :can-manage="canManage" :departements="referentiels.departements" />
 
     <RhExtendedPanel v-else-if="['recrutement', 'performance', 'documents', 'paie', 'formations'].includes(activeTab)"
-                     :section="activeTab" :can-manage="canManage" :employes="employes" :postes="referentiels.postes" />
+                     :section="activeTab" :can-manage="canManage" :employes="employes" :postes="referentiels.postes" :paie-selection="route.query" />
     <RhPresencePanel v-else-if="activeTab === 'presences'" :can-manage="canManage" :employes="employes" />
     <RhSchedulePanel v-else-if="activeTab === 'horaires'" :employes="employes" :departements="referentiels.departements" />
     <RhProcessPanel v-else-if="activeTab === 'processus'" :can-manage="canManage" :employes="employes" />
@@ -378,7 +378,7 @@ const pageSubtitle = computed(() => canManage.value ? 'Pilotage RH et gestion du
 const groups = [
   { id: 'accueil', label: 'Accueil', icon: LayoutDashboard, tabs: [{ id: 'dashboard', label: 'Vue d’ensemble' }, { id: 'mon-espace', label: 'Mon espace' }] },
   { id: 'temps', label: 'Temps & absences', icon: Clock3, tabs: [{ id: 'conges', label: 'Demandes de congés' }, { id: 'conges-equipe', label: 'Congés de mon équipe' }, { id: 'planning-conges', label: 'Planning congés' }, { id: 'presences', label: 'Présences' }, { id: 'horaires', label: 'Horaires RH', manage: true }] },
-  { id: 'personnel', label: 'Personnel', icon: UsersRound, tabs: [{ id: 'employes', label: 'Annuaire', manage: true }, { id: 'processus', label: 'Intégration & départ' }, { id: 'materiels', label: 'Matériel' }, { id: 'documents', label: 'Documents' }, { id: 'paie', label: 'Bulletins' }, { id: 'preparation-paie', label: 'Préparation paie', manage: true }, { id: 'avantages', label: 'Avantages sociaux' }] },
+  { id: 'personnel', label: 'Personnel', icon: UsersRound, tabs: [{ id: 'employes', label: 'Annuaire', manage: true }, { id: 'processus', label: 'Intégration & départ' }, { id: 'materiels', label: 'Matériel' }, { id: 'documents', label: 'Documents' }, { id: 'paie', label: 'Bulletins' }, { id: 'preparation-paie', label: 'Paie du mois', manage: true }, { id: 'avantages', label: 'Avantages sociaux' }] },
   { id: 'talents', label: 'Talents', icon: BriefcaseBusiness, tabs: [{ id: 'recrutement', label: 'Recrutement', manage: true }, { id: 'performance', label: 'Performance' }, { id: 'formations', label: 'Formation' }, { id: 'certifications', label: 'Certifications' }] },
   { id: 'configuration', label: 'Pilotage', icon: Settings2, tabs: [{ id: 'indicateurs-direction', label: 'Indicateurs de direction', manage: true }, { id: 'rapports', label: 'Rapports RH', manage: true }, { id: 'historique', label: 'Historique RH', manage: true }, { id: 'organisation', label: 'Organisation', manage: true }, { id: 'administration', label: 'Administration RH', manage: true }] },
 ]

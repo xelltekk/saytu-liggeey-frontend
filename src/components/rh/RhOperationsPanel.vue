@@ -51,11 +51,23 @@
     </template>
     <template v-else-if="mode === 'preparation-paie'">
       <p class="text-sm text-slate-600">Vérifiez les pointages et préparez les variables du mois avant de générer les bulletins.</p>
+      <div class="flex flex-wrap gap-2" aria-label="Filtrer les salariés par état">
+        <button v-for="option in payrollStates" :key="option.id" type="button" class="btn-secondary"
+                :aria-pressed="stateFilter === option.id" :class="{ 'ring-2 ring-blue-600': stateFilter === option.id }"
+                @click="stateFilter = option.id">
+          {{ option.label }} ({{ (data.lignes || []).filter(row => !option.id || row.etat_bulletin === option.id).length }})
+        </button>
+      </div>
       <button type="button" class="btn-secondary" :disabled="!data.lignes?.length || !!busy || hasChanges" @click="exportPayroll">Exporter les lignes enregistrées</button>
       <p v-if="hasChanges" class="text-sm text-slate-600">Enregistrez les lignes modifiées pour pouvoir les exporter.</p>
       <p v-if="!data.lignes?.length">Aucun salarié pour ce mois.</p>
-      <form v-for="row in data.lignes" :key="row.id" class="rounded-md border border-slate-200 p-3" @submit.prevent="savePayroll(row)">
+      <p v-else-if="!payrollRows.length">Aucun salarié dans cet état.</p>
+      <article v-for="row in payrollRows" :key="row.id" class="space-y-2 rounded-md border border-slate-200 p-3">
+        <form @submit.prevent="savePayroll(row)">
+        <div class="flex flex-wrap items-center justify-between gap-2">
         <strong>{{ staffName(row) }} · {{ row.matricule }}</strong>
+          <span class="rounded-full bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-800">{{ payrollStates.find(option => option.id === row.etat_bulletin)?.label || 'À préparer' }}</span>
+        </div>
         <p class="text-sm text-slate-600">{{ duration(row.minutes_pointees) }} pointées · {{ row.conges_approuves }} demande(s) de congé approuvée(s)</p>
         <div class="mt-2 grid items-end gap-2 sm:grid-cols-4">
           <label class="text-sm">Heures supp. (minutes)<input v-model.number="row.variables.minutes_supplementaires" type="number" class="input" min="0" max="44640" required :disabled="!!busy" /></label>
@@ -66,7 +78,19 @@
             <button v-if="isDirty(row)" type="button" class="btn-secondary" :disabled="!!busy" @click="Object.assign(row.variables, saved[row.id])">Annuler</button>
           </div>
         </div>
-      </form>
+        </form>
+        <div class="flex flex-wrap items-center gap-2">
+          <RouterLink class="btn-secondary" :aria-disabled="hasChanges" @click="hasChanges && $event.preventDefault()"
+                      :to="{ name: 'rh', query: { tab: 'paie', employe: row.id, mois: month, ouvrir: row.etat_bulletin === 'a_preparer' ? '1' : undefined } }">
+            {{ row.etat_bulletin === 'a_preparer' ? 'Préparer le bulletin' : 'Voir le bulletin' }}
+          </RouterLink>
+          <button type="button" class="btn-secondary" :aria-expanded="profileEmployee === row.id"
+                  @click="profileEmployee = profileEmployee === row.id ? null : row.id">Profil de paie</button>
+          <span v-if="!row.profil_mois_effet" class="text-xs text-slate-600">Aucun profil applicable à ce mois</span>
+        </div>
+        <RhPayrollProfile v-if="profileEmployee === row.id" :employee-id="row.id" :month="month"
+                          @saved="row.profil_mois_effet = $event.find(version => version.mois_effet <= month)?.mois_effet" />
+      </article>
     </template>
     <template v-else>
       <p class="text-sm text-slate-600">Les mouvements et les congés portent sur le mois choisi. L’effectif correspond à la situation actuelle.</p>
@@ -91,7 +115,9 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import api from '@/services/api'
+import RhPayrollProfile from './RhPayrollProfile.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 
@@ -101,7 +127,7 @@ const { confirm: askConfirm } = useConfirm()
 const titles = {
   dossier: 'Dossier salarié',
   'conges-equipe': 'Congés de mon équipe',
-  'preparation-paie': 'Préparation mensuelle de la paie',
+  'preparation-paie': 'Paie du mois',
   'indicateurs-direction': 'Indicateurs de direction',
 }
 const urls = {
@@ -120,6 +146,16 @@ const data = reactive({})
 const saved = reactive({})
 const monthly = computed(() => ['preparation-paie', 'indicateurs-direction'].includes(props.mode))
 const hasChanges = computed(() => (data.lignes || []).some(isDirty))
+const profileEmployee = ref(null)
+const stateFilter = ref('')
+const payrollStates = [
+  { id: '', label: 'Tous' },
+  { id: 'a_preparer', label: 'À préparer' },
+  { id: 'brouillon', label: 'Brouillons' },
+  { id: 'valide', label: 'À remettre' },
+  { id: 'remis', label: 'Remis' },
+]
+const payrollRows = computed(() => (data.lignes || []).filter(row => !stateFilter.value || stateFilter.value === row.etat_bulletin))
 const labels = {
   en_attente: 'En attente', approuve: 'Approuvé', refuse: 'Refusé', annule: 'Annulé',
   inscrit: 'Inscrit', en_cours: 'En cours', termine: 'Terminé',
@@ -148,6 +184,7 @@ function isDirty(row) { return Object.keys(row.variables).some(key => Number(row
 // Charge uniquement les données de l’écran ouvert.
 async function load(nextPage = 1) {
   loading.value = true
+  profileEmployee.value = null
   error.value = ''
   try {
     const params = monthly.value ? { mois: month.value } : { page: nextPage }

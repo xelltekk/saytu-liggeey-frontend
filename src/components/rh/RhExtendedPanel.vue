@@ -291,24 +291,25 @@
             <label class="field-label sm:col-span-2">Employe
               <select v-model.number="paieForm.employe_id" class="input" required>
                 <option :value="null">Choisir un employe</option>
-                <option v-for="e in employes" :key="e.id" :value="e.id">{{ nom(e) }}</option>
+                <option v-for="e in employesPaie" :key="e.id" :value="e.id">{{ nom(e) }}</option>
               </select>
             </label>
             <label class="field-label">Periode<input v-model="paieForm.periode" type="month" class="input" required /></label>
             <label class="field-label">Date de paiement<input v-model="paieForm.date_paiement" type="date" class="input" required /></label>
-            <button type="button" class="btn-secondary sm:col-span-2" :disabled="paieBusy || !paieForm.employe_id || !paieForm.periode" @click="chargerVariables">Importer les variables du mois</button>
+            <button type="button" class="btn-secondary sm:col-span-2" :disabled="paieBusy || !paieForm.employe_id || !paieForm.periode" @click="chargerVariables()">Préremplir depuis la paie du mois</button>
+            <p v-if="profilImporte" class="text-xs text-slate-600 sm:col-span-2">Profil appliqué depuis {{ profilImporte }}. La prime fixe est ajoutée aux primes variables du mois.</p>
             <label class="field-label">Mode paiement
               <select v-model="paieForm.mode_paiement" class="input">
-                <option value="virement">Virement</option><option value="especes">Especes</option><option value="cheque">Cheque</option><option value="wave">Wave</option><option value="orange_money">Orange Money</option><option value="free_money">Free Money</option><option value="autre">Autre</option>
+                <option value="virement">Virement</option><option value="especes">Espèces</option><option value="cheque">Chèque</option><option value="carte_bancaire">Carte bancaire</option><option value="mobile_money">Mobile money</option><option value="wave">Wave</option><option value="orange_money">Orange Money</option><option value="free_money">Free Money</option><option value="autre">Autre</option>
               </select>
             </label>
-            <label class="field-label">Salaire de base<input v-model.number="paieForm.salaire_base" type="number" min="0" step="1" class="input" required /></label>
-            <label class="field-label">Primes<input v-model.number="paieForm.primes" type="number" min="0" step="1" class="input" /></label>
+            <label class="field-label">Salaire de base<input v-model.number="paieForm.salaire_base" type="number" min="0" step="0.01" class="input" required /></label>
+            <label class="field-label">Primes<input v-model.number="paieForm.primes" type="number" min="0" step="0.01" class="input" /></label>
             <label class="field-label">Indemnites<input v-model.number="paieForm.indemnites" type="number" min="0" step="1" class="input" /></label>
             <label class="field-label">Heures supplémentaires (minutes)<input v-model.number="paieForm.minutes_supplementaires" type="number" min="0" max="44640" step="1" class="input" /></label>
             <label class="field-label">Heures supplémentaires (montant)<input v-model.number="paieForm.heures_supplementaires" type="number" min="0" step="1" class="input" /></label>
             <label class="field-label">Retenues<input v-model.number="paieForm.retenues" type="number" min="0" step="1" class="input" /></label>
-            <label class="field-label">Avances<input v-model.number="paieForm.avances" type="number" min="0" step="1" class="input" /></label>
+            <label class="field-label">Avances<input v-model.number="paieForm.avances" type="number" min="0" step="0.01" class="input" /></label>
             <label class="field-label sm:col-span-2">Cotisations salariales<input v-model.number="paieForm.cotisations_salariales" type="number" min="0" step="1" class="input" /></label>
             <details class="rounded-lg border border-slate-200 p-3 sm:col-span-2">
               <summary class="cursor-pointer font-semibold">Impôts et cotisations détaillés</summary>
@@ -362,7 +363,7 @@
           <input v-model="bulletinFilters.search" class="input" placeholder="Rechercher employe, periode, fichier..." @keyup.enter="load" />
           <select v-if="canManage" v-model.number="bulletinFilters.employe_id" class="input" @change="load">
             <option :value="null">Tous les employes</option>
-            <option v-for="e in employes" :key="e.id" :value="e.id">{{ nom(e) }}</option>
+            <option v-for="e in employesPaie" :key="e.id" :value="e.id">{{ nom(e) }}</option>
           </select>
           <input v-model="bulletinFilters.annee" type="number" min="2000" max="2100" class="input" placeholder="Annee" @keyup.enter="load" />
           <input v-model="bulletinFilters.periode" type="month" class="input" @change="load" />
@@ -489,7 +490,7 @@ import api from '@/services/api'
 import { useToast } from '@/composables/useToast'
 import FileTable from './RhFileTable.vue'
 import { useConfirm } from '@/composables/useConfirm'
-const props = defineProps({ section: String, canManage: Boolean, employes: { type: Array, default: () => [] }, postes: { type: Array, default: () => [] } })
+const props = defineProps({ section: String, canManage: Boolean, employes: { type: Array, default: () => [] }, postes: { type: Array, default: () => [] }, paieSelection: { type: Object, default: () => ({}) } })
 const toast = useToast(), offres = ref([]), candidats = ref([]), objectifs = ref([]), evaluations = ref([]), documents = ref([]), bulletins = ref([]), formations = ref([]), inscriptions = ref([])
 const contrats = ['cdi', 'cdd', 'stage', 'prestation', 'journalier'], candidatStatuts = ['nouveau', 'preselectionne', 'entretien', 'offre', 'embauche', 'refuse'], documentTypes = ['contrat', 'identite', 'politique', 'evaluation', 'autre']
 const recruitmentSearch = ref(''), recruitmentFilter = ref('')
@@ -507,6 +508,12 @@ const { confirm: confirmPaie } = useConfirm()
 const paieEditor = ref(null)
 const paieBusy = ref(false)
 const paieForm = reactive(paieVide())
+const profilImporte = ref('')
+const selectionPaie = ref(null)
+const employesPaie = computed(() => {
+  const selected = selectionPaie.value
+  return selected && !props.employes.some(e => e.id === selected.id) ? [selected, ...props.employes] : props.employes
+})
 const formationForm = reactive({ titre: '', organisme: '', date_debut: '', date_fin: '', duree_heures: null, statut: 'ouverte', description: '' }), formationFilters = reactive({ search: '', statut: '', annee: '' }), inscriptionForm = reactive({ formation_id: null, employe_id: null }), inscriptionFilters = reactive({ search: '', employe_id: null, formation_id: null, statut: '' })
 function nom(e) { return e ? `${e.prenom || ''} ${e.nom || ''}`.trim() : '-' } function date(v) { return v ? new Date(v).toLocaleDateString('fr-FR') : '-' } function normalizeDate(v) { return v ? String(v).slice(0, 10) : null } function progression(o) { return Math.min(100, Math.round((Number(o.realise) / Math.max(1, Number(o.cible))) * 100)) } function money(v) { return new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(Number(v || 0))  }
 function statusLabel(s) { return { nouveau: 'Nouveau', preselectionne: 'Preselection', entretien: 'Entretien', offre: 'Offre', embauche: 'Embauche', refuse: 'Refuse' }[s] || s || '-' }
@@ -604,15 +611,28 @@ function montantPaie(id) {
 }
 
 // Reprend les variables enregistrées, avec la durée des heures supplémentaires.
-async function chargerVariables() {
+async function chargerVariables(showMessage = true) {
+  if (paieBusy.value) return
   const params = { employe_id: paieForm.employe_id, periode: paieForm.periode }
   paieBusy.value = true
   try {
     const { data } = await api.get('/rh/paie/variables', { params })
     if (paieForm.employe_id !== params.employe_id || paieForm.periode !== params.periode) return
-    if (!data.variables) return toast.info('Aucune préparation enregistrée pour cette période.')
-    for (const key of ['primes', 'avances', 'minutes_supplementaires']) paieForm[key] = Number(data.variables[key])
-    toast.success('Variables importées.')
+    const { profil, variables } = data
+    if (!profil && !variables) {
+      if (showMessage) toast.info('Aucun profil ni préparation pour cette période.')
+      return
+    }
+    if (profil) {
+      profilImporte.value = profil.mois_effet
+      paieForm.salaire_base = Number(profil.salaire_base)
+      paieForm.mode_paiement = profil.mode_paiement
+    }
+    paieForm.primes = Math.round((Number(profil?.primes_fixes || 0) + Number(variables?.primes || 0)) * 100) / 100
+    if (variables) {
+      for (const key of ['avances', 'minutes_supplementaires']) paieForm[key] = Number(variables[key])
+    }
+    if (showMessage) toast.success('Bulletin prérempli.')
   } catch (e) {
     toast.error(e.response?.data?.message || 'Variables indisponibles.')
   } finally {
@@ -622,6 +642,7 @@ async function chargerVariables() {
 
 // Rouvre la saisie du bulletin encore modifiable.
 function modifierBrouillon(bulletin) {
+  profilImporte.value = ''
   const values = paieVide()
   for (const key of Object.keys(values)) {
     if (bulletin[key] != null) values[key] = bulletin[key]
@@ -641,7 +662,10 @@ async function generateBulletin() {
   if (paieBusy.value) return
   paieBusy.value = true
   try {
-    await act(() => api.post('/rh/paie/generer-bulletin', paieForm).then(() => Object.assign(paieForm, paieVide())), 'Brouillon enregistré.')
+    await act(() => api.post('/rh/paie/generer-bulletin', paieForm).then(() => {
+      Object.assign(paieForm, paieVide())
+      profilImporte.value = ''
+    }), 'Brouillon enregistré.')
   } finally {
     paieBusy.value = false
   }
@@ -667,7 +691,35 @@ const updateFormation = f => act(() => api.put(`/rh/formations/${f.id}`, { titre
 const assignFormation = () => act(() => api.post(`/rh/formations/${inscriptionForm.formation_id}/inscriptions`, { employe_id: inscriptionForm.employe_id }), 'Employé inscrit.')
 const updateInscription = i => act(() => api.put(`/rh/formations/inscriptions/${i.id}`, { progression: i.progression }), 'Progression actualisée.')
 async function download(prefix, item) { try { const r = await api.get(`${prefix}${item.id}/telecharger`, { responseType: 'blob' }); const a = document.createElement('a'); a.href = URL.createObjectURL(r.data); a.download = item.nom_original; a.click(); URL.revokeObjectURL(a.href) } catch { toast.error('Téléchargement impossible.') } }
-watch(() => props.section, load); onMounted(load)
+// Ouvre le salarié et le mois choisis depuis le suivi mensuel.
+function ouvrirPaieMois() {
+  if (props.section !== 'paie' || !props.canManage) return
+  const { employe, mois, ouvrir } = props.paieSelection
+  if (!/^\d+$/.test(String(employe)) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(mois))) return
+  const id = Number(employe)
+  Object.assign(bulletinFilters, { search: '', annee: '', employe_id: id, periode: mois })
+  if (!props.employes.some(e => e.id === id)) void chargerSalariePaie(id)
+  if (ouvrir === '1') {
+    Object.assign(paieForm, paieVide(), { employe_id: Number(employe), periode: mois })
+    profilImporte.value = ''
+    void chargerVariables(false)
+  }
+}
+
+// Complète la liste quand ce salarié se trouve sur une autre page de l’annuaire.
+async function chargerSalariePaie(id) {
+  selectionPaie.value = { id, prenom: 'Salarié', nom: '#' + id }
+  try {
+    const { data } = await api.get(`/rh/employes/${id}`)
+    if (selectionPaie.value?.id === id && Number(data.id) === id) selectionPaie.value = data
+  } catch {
+    // Le serveur valide le rattachement au moment du préremplissage.
+  }
+}
+
+watch(() => [props.section, props.paieSelection], () => { ouvrirPaieMois(); void load() })
+watch(() => [paieForm.employe_id, paieForm.periode], () => { profilImporte.value = '' }, { flush: 'sync' })
+onMounted(() => { ouvrirPaieMois(); void load() })
 </script>
 
 <style scoped>
