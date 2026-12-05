@@ -359,7 +359,7 @@ async function syncRoute() {
 
 async function openNotification(item) {
   if (!notificationIsAvailable(registry.context, item, item.module, auth.user)) return
-  if (item.key && !item.read) {
+  if (item.key && !item.key.startsWith('rh_bulletin:') && !item.read) {
     await notifications.markRead(item.key)
     await load()
   }

@@ -166,7 +166,7 @@ async function markVisible(keys, event) {
 }
 
 async function openNotification(row) {
-  if (row.key && !await markVisible([row.key])) return
+  if (row.key && !row.key.startsWith('rh_bulletin:') && !await markVisible([row.key])) return
   closePanel()
   await router.push({ path: row.path, query: row.query })
 }

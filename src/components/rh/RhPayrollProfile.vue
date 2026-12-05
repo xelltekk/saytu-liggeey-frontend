@@ -17,6 +17,17 @@
             <option v-for="[id, label] in modes" :key="id" :value="id">{{ label }}</option>
           </select>
         </label>
+        <fieldset class="space-y-2 sm:col-span-2 lg:col-span-5">
+          <legend class="font-semibold">Gains récurrents</legend>
+          <div v-for="(gain,i) in form.gains" :key="i" class="grid gap-2 sm:grid-cols-5">
+            <label>Libellé<input class="input" v-model.trim="gain.libelle" maxlength="80" required /></label>
+            <label>Montant mensuel<input class="input" v-model.number="gain.montant" type="number" min="0.01" step="0.01" required /></label>
+            <label>Du mois de<input class="input" v-model="gain.debut" type="month" required /></label>
+            <label>Jusqu’à (facultatif)<input class="input" v-model="gain.fin" type="month" :min="gain.debut" /></label>
+            <button type="button" class="btn-secondary" @click="form.gains.splice(i,1)">Retirer</button>
+          </div>
+          <button type="button" class="btn-secondary" :disabled="form.gains.length >= 16" @click="form.gains.push({libelle:'', montant:null, debut:form.mois_effet, fin:''})">+ Gain récurrent</button>
+        </fieldset>
         <button type="submit" class="btn-primary" :disabled="saving">{{ saving ? 'Enregistrement…' : 'Ajouter une version' }}</button>
         <p v-if="saveError" role="alert" class="text-sm text-red-700 sm:col-span-2 lg:col-span-5">{{ saveError }}</p>
       </form>
@@ -46,7 +57,7 @@ const modes = [
   ['virement', 'Virement'], ['especes', 'Espèces'], ['cheque', 'Chèque'], ['carte_bancaire', 'Carte bancaire'],
   ['mobile_money', 'Mobile money'], ['wave', 'Wave'], ['orange_money', 'Orange Money'], ['free_money', 'Free Money'], ['autre', 'Autre'],
 ]
-const form = reactive({ mois_effet: props.month, salaire_base: '', primes_fixes: 0, mode_paiement: 'virement' })
+const form = reactive({ mois_effet: props.month, salaire_base: '', primes_fixes: 0, mode_paiement: 'virement', gains: [] })
 const versions = ref([])
 const loading = ref(true)
 const saving = ref(false)
@@ -66,6 +77,7 @@ async function load() {
       form.salaire_base = Number(current.salaire_base)
       form.primes_fixes = Number(current.primes_fixes)
       form.mode_paiement = current.mode_paiement
+      form.gains = (current.gains || []).map(gain => ({ ...gain }))
     }
   } catch (e) {
     loadError.value = e.response?.data?.message || 'Impossible de charger le profil.'

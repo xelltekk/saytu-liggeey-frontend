@@ -4,7 +4,7 @@
       <h2 class="text-lg font-bold text-slate-900">{{ titles[mode] }}</h2>
       <label v-if="monthly" class="flex items-center gap-2 text-sm">
         Mois
-        <input v-model="month" type="month" class="input w-auto" :disabled="loading || !!busy || hasChanges" @change="load()" />
+        <input v-model="month" type="month" class="input w-auto" :disabled="loading || !!busy || hasChanges" @change="datePaiement = ''; progressionLot = ''; erreursLot = []; load()" />
       </label>
     </div>
     <p v-if="loading" role="status">Chargement…</p>
@@ -13,6 +13,7 @@
       <button type="button" class="btn-secondary" @click="load(page)">Réessayer</button>
     </div>
     <template v-else-if="mode === 'dossier'">
+      <RhPayrollProfile :key="employeeId" :employee-id="Number(employeeId)" :month="month" />
       <div class="grid gap-3 sm:grid-cols-2">
         <section v-for="group in dossierGroups" :key="group.key" class="rounded-md border border-slate-200 p-3">
           <h3 class="font-semibold">{{ group.label }}</h3>
@@ -58,11 +59,18 @@
           {{ option.label }} ({{ (data.lignes || []).filter(row => !option.id || row.etat_bulletin === option.id).length }})
         </button>
       </div>
+      <form class="flex flex-wrap items-end gap-3" @submit.prevent="prepareTeam">
+        <label>Date de paiement<input v-model="datePaiement" class="input" type="date" required :disabled="!!busy" /></label>
+        <button class="btn-primary" :disabled="!!busy || hasChanges || !data.lignes?.some(r => r.etat_bulletin === 'a_preparer')">Préparer les brouillons du mois</button>
+      </form>
+      <p v-if="progressionLot" role="status">{{ progressionLot }}</p>
+      <ul v-if="erreursLot.length" role="alert"><li v-for="message in erreursLot" :key="message">{{ message }}</li></ul>
       <button type="button" class="btn-secondary" :disabled="!data.lignes?.length || !!busy || hasChanges" @click="exportPayroll">Exporter les lignes enregistrées</button>
       <p v-if="hasChanges" class="text-sm text-slate-600">Enregistrez les lignes modifiées pour pouvoir les exporter.</p>
       <p v-if="!data.lignes?.length">Aucun salarié pour ce mois.</p>
       <p v-else-if="!payrollRows.length">Aucun salarié dans cet état.</p>
       <article v-for="row in payrollRows" :key="row.id" class="space-y-2 rounded-md border border-slate-200 p-3">
+        <p v-if="row.alertes?.length" class="font-semibold text-amber-800">À vérifier · {{ row.alertes.join(' ') }}</p>
         <form @submit.prevent="savePayroll(row)">
         <div class="flex flex-wrap items-center justify-between gap-2">
         <strong>{{ staffName(row) }} · {{ row.matricule }}</strong>
@@ -71,6 +79,7 @@
         <p class="text-sm text-slate-600">{{ duration(row.minutes_pointees) }} pointées · {{ row.conges_approuves }} demande(s) de congé approuvée(s)</p>
         <div class="mt-2 grid items-end gap-2 sm:grid-cols-4">
           <label class="text-sm">Heures supp. (minutes)<input v-model.number="row.variables.minutes_supplementaires" type="number" class="input" min="0" max="44640" required :disabled="!!busy" /></label>
+          <label class="text-sm">Montant des heures supp.<input v-model.number="row.variables.montant_heures" type="number" class="input" step="0.01" min="0" required :disabled="!!busy" /></label>
           <label class="text-sm">Primes<input v-model.number="row.variables.primes" type="number" class="input" min="0" max="999999999999" step="0.01" required :disabled="!!busy" /></label>
           <label class="text-sm">Avances<input v-model.number="row.variables.avances" type="number" class="input" min="0" max="999999999999" step="0.01" required :disabled="!!busy" /></label>
           <div class="flex flex-wrap gap-2">
@@ -81,15 +90,15 @@
         </form>
         <div class="flex flex-wrap items-center gap-2">
           <RouterLink class="btn-secondary" :aria-disabled="hasChanges" @click="hasChanges && $event.preventDefault()"
-                      :to="{ name: 'rh', query: { tab: 'paie', employe: row.id, mois: month, ouvrir: row.etat_bulletin === 'a_preparer' ? '1' : undefined } }">
-            {{ row.etat_bulletin === 'a_preparer' ? 'Préparer le bulletin' : 'Voir le bulletin' }}
+                      :to="{ name: 'rh', query: { tab: 'paie', employe: row.id, mois: month, corriger: row.alertes?.length && row.etat_bulletin === 'brouillon' ? '1' : undefined, ouvrir: row.etat_bulletin === 'a_preparer' ? '1' : undefined } }">
+            {{ row.alertes?.length ? 'Corriger le bulletin' : row.etat_bulletin === 'a_preparer' ? 'Préparer le bulletin' : 'Voir le bulletin' }}
           </RouterLink>
           <button type="button" class="btn-secondary" :aria-expanded="profileEmployee === row.id"
                   @click="profileEmployee = profileEmployee === row.id ? null : row.id">Profil de paie</button>
           <span v-if="!row.profil_mois_effet" class="text-xs text-slate-600">Aucun profil applicable à ce mois</span>
         </div>
         <RhPayrollProfile v-if="profileEmployee === row.id" :employee-id="row.id" :month="month"
-                          @saved="row.profil_mois_effet = $event.find(version => version.mois_effet <= month)?.mois_effet" />
+                          @saved="reloadAfterProfile(row, $event)" />
       </article>
     </template>
     <template v-else>
@@ -155,7 +164,44 @@ const payrollStates = [
   { id: 'valide', label: 'À remettre' },
   { id: 'remis', label: 'Remis' },
 ]
-const payrollRows = computed(() => (data.lignes || []).filter(row => !stateFilter.value || stateFilter.value === row.etat_bulletin))
+const datePaiement = ref('')
+const progressionLot = ref('')
+const erreursLot = ref([])
+// Recharge les contrôles sans perdre les variables saisies sur les autres lignes.
+async function reloadAfterProfile(row, versions) {
+  row.profil_mois_effet = versions.find(v => v.mois_effet <= month.value)?.mois_effet
+  await refreshAlerts(row)
+}
+// Actualise les anomalies après une correction du profil ou des variables.
+async function refreshAlerts(row) {
+  const result = await api.get(urls['preparation-paie'], { params: { mois: month.value } })
+  const updated = result.data.lignes.find(r => r.id === row.id)
+  if (updated) row.alertes = updated.alertes
+}
+// Prépare les salariés successivement pour autoriser la reprise après une interruption.
+async function prepareTeam() {
+  if (busy.value || hasChanges.value) return
+  const rows = data.lignes.filter(r => r.etat_bulletin === 'a_preparer')
+  busy.value = 'lot'
+  erreursLot.value = []
+  let crees = 0, existants = 0
+  try {
+    for (const [i,row] of rows.entries()) {
+      progressionLot.value = `Préparation de ${i+1} sur ${rows.length} · ${staffName(row)}`
+      try {
+        const result = await api.post('/rh/paie/preparer-brouillon', { employe_id: row.id, periode: month.value, date_paiement: datePaiement.value })
+        if (result.data.etat === 'cree') crees++
+        else existants++
+      } catch (e) {
+        erreursLot.value.push(staffName(row) + ' · ' + (Object.values(e.response?.data?.errors || {}).flat()[0] || e.response?.data?.message || 'Connexion interrompue. Relancez la préparation.'))
+        if (!e.response || e.response.status !== 422) break
+      }
+    }
+    progressionLot.value = `${crees} brouillon(s) créé(s) · ${existants} déjà préparé(s) · ${erreursLot.value.length} dossier(s) à vérifier.`
+    await load()
+  } finally { busy.value = null }
+}
+const payrollRows = computed(() => (data.lignes || []).filter(row => !stateFilter.value || stateFilter.value === row.etat_bulletin).sort((a,b) => Number(!!b.alertes?.length) - Number(!!a.alertes?.length)))
 const labels = {
   en_attente: 'En attente', approuve: 'Approuvé', refuse: 'Refusé', annule: 'Annulé',
   inscrit: 'Inscrit', en_cours: 'En cours', termine: 'Terminé',
@@ -222,6 +268,7 @@ async function savePayroll(row) {
     const { data: result } = await api.put(`/rh/preparation-paie/${row.id}`, { ...row.variables, mois: month.value })
     for (const key of Object.keys(row.variables)) row.variables[key] = result[key]
     saved[row.id] = { ...row.variables }
+    await refreshAlerts(row)
     toast.success('Variables enregistrées.')
   } catch (e) {
     toast.error(e.response?.data?.message || 'Impossible d’enregistrer les variables.')
@@ -252,9 +299,9 @@ function exportPayroll() {
     return '"' + safe.replaceAll('"', '""') + '"'
   }
   const rows = [
-    ['Matricule', 'Salarié', 'Minutes pointées', 'Demandes de congé approuvées', 'Minutes supplémentaires', 'Primes', 'Avances'],
+    ['Matricule', 'Salarié', 'Minutes pointées', 'Demandes de congé approuvées', 'Minutes supplémentaires', 'Montant des heures supplémentaires', 'Primes', 'Avances'],
     ...data.lignes.map(row => [row.matricule, staffName(row), row.minutes_pointees, row.conges_approuves,
-      row.variables.minutes_supplementaires, row.variables.primes, row.variables.avances]),
+      row.variables.minutes_supplementaires, row.variables.montant_heures, row.variables.primes, row.variables.avances]),
   ]
   download(new Blob(['\uFEFF', rows.map(row => row.map(csv).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), `preparation-paie-${month.value}.csv`)
 }

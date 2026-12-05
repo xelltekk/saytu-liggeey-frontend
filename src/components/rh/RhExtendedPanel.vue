@@ -281,6 +281,7 @@
     </template>
 
     <template v-else-if="section === 'paie'">
+      <RhBulletinLecture v-if="paieSelection.bulletin" :key="paieSelection.bulletin" :id="String(paieSelection.bulletin)" />
       <div v-if="canManage" class="grid gap-4 xl:grid-cols-[minmax(420px,520px)_1fr]">
         <div class="space-y-4">
           <form class="panel grid gap-3 sm:grid-cols-2" ref="paieEditor" @submit.prevent="generateBulletin">
@@ -523,6 +524,7 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import api from '@/services/api'
 import { useToast } from '@/composables/useToast'
+import RhBulletinLecture from './RhBulletinLecture.vue'
 import FileTable from './RhFileTable.vue'
 import { useConfirm } from '@/composables/useConfirm'
 const props = defineProps({ section: String, canManage: Boolean, employes: { type: Array, default: () => [] }, postes: { type: Array, default: () => [] }, paieSelection: { type: Object, default: () => ({}) } })
@@ -665,12 +667,14 @@ async function chargerVariables(showMessage = true) {
       return
     }
     if (profil) {
+      if (!paieForm.complements.length) paieForm.complements = profil.complements || []
       profilImporte.value = profil.mois_effet
       paieForm.salaire_base = Number(profil.salaire_base)
       paieForm.mode_paiement = profil.mode_paiement
     }
     paieForm.primes = Math.round((Number(profil?.primes_fixes || 0) + Number(variables?.primes || 0)) * 100) / 100
     if (variables) {
+      paieForm.heures_supplementaires = Number(variables.montant_heures || 0)
       for (const key of ['avances', 'minutes_supplementaires']) paieForm[key] = Number(variables[key])
     }
     if (showMessage) toast.success('Bulletin prérempli.')
@@ -787,9 +791,18 @@ async function chargerSalariePaie(id) {
   }
 }
 
-watch(() => [props.section, props.paieSelection], () => { ouvrirPaieMois(); void load() })
+// Depuis « Corriger », retrouve le brouillon du salarié et ouvre directement sa saisie.
+async function afficherSelectionPaie() {
+  ouvrirPaieMois()
+  const selection = props.paieSelection
+  await load()
+  if (props.section !== 'paie' || !props.canManage || props.paieSelection !== selection || selection.corriger !== '1') return
+  const bulletin = bulletins.value.find(b => Number(b.employe_id) === Number(selection.employe) && b.periode === selection.mois && b.est_brouillon && !b.details?.validation)
+  if (bulletin) modifierBrouillon(bulletin)
+}
+watch(() => [props.section, props.paieSelection], afficherSelectionPaie)
 watch(() => [paieForm.employe_id, paieForm.periode], () => { profilImporte.value = '' }, { flush: 'sync' })
-onMounted(() => { ouvrirPaieMois(); void load() })
+onMounted(afficherSelectionPaie)
 </script>
 
 <style scoped>
