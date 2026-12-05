@@ -359,6 +359,28 @@
       </div>
 
       <section class="panel overflow-x-auto">
+        <section v-if="controlePaie" ref="controlePaieRef" tabindex="-1" class="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-4" aria-labelledby="controle-paie-titre">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 id="controle-paie-titre" class="font-semibold">Contrôle du bulletin · {{ nom(controlePaie.bulletin.employe) }} · {{ controlePaie.bulletin.periode }}</h3>
+            <button type="button" class="btn-secondary" @click="controlePaie = null">Fermer</button>
+          </div>
+          <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-3">
+            <div><dt>Net du mois précédent</dt><dd class="font-semibold">{{ montantControle(controlePaie.net_precedent) }}</dd></div>
+            <div><dt>Net du mois en cours</dt><dd class="font-semibold">{{ montantControle(controlePaie.net_actuel) }}</dd></div>
+            <div><dt>Écart</dt><dd class="font-semibold">{{ montantControle(controlePaie.ecart) }}<span v-if="controlePaie.ecart_pourcentage !== null"> ({{ nombreControle.format(controlePaie.ecart_pourcentage) }} %)</span></dd></div>
+          </dl>
+          <p v-if="controlePaie.net_precedent === null" class="mt-2 text-sm text-slate-600">Aucun net disponible pour {{ controlePaie.periode_precedente }}.</p>
+          <p v-if="controlePaie.salaire_base_manquant" class="mt-2 rounded bg-red-50 p-2 text-sm text-red-800">Renseignez un salaire de base supérieur à zéro avant de valider.</p>
+          <p v-if="controlePaie.variation_importante" class="mt-2 rounded bg-amber-50 p-2 text-sm text-amber-900">Le net varie fortement. Vérifiez les éléments qui expliquent cet écart.</p>
+          <p v-if="controlePaie.ecart_avances" class="mt-2 rounded bg-amber-50 p-2 text-sm text-amber-900">
+            Avances à vérifier. Préparation {{ montantControle(controlePaie.avance_preparee) }} · Bulletin {{ montantControle(controlePaie.avance_bulletin) }}.
+          </p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button type="button" class="btn-secondary" @click="modifierBrouillon(controlePaie.bulletin)">Modifier le brouillon</button>
+            <button type="button" class="btn-primary" :disabled="paieBusy || controlePaie.salaire_base_manquant"
+                    @click="changerEtatPaie(controlePaie.bulletin, 'valider')">Valider le bulletin</button>
+          </div>
+        </section>
         <div class="mb-3 grid gap-2 lg:grid-cols-[1fr_220px_150px_170px_auto]">
           <input v-model="bulletinFilters.search" class="input" placeholder="Rechercher employe, periode, fichier..." @keyup.enter="load" />
           <select v-if="canManage" v-model.number="bulletinFilters.employe_id" class="input" @change="load">
@@ -387,7 +409,7 @@
                 <div class="flex flex-wrap gap-2">
                   <button type="button" class="btn-secondary" @click="download('/rh/paie/bulletins/', b)">Télécharger</button>
                   <button v-if="canManage && b.etat_paie === 'brouillon'" type="button" class="btn-secondary" @click="modifierBrouillon(b)">Modifier</button>
-                  <button v-if="canManage && b.etat_paie === 'brouillon'" type="button" class="btn-secondary" :disabled="paieBusy" @click="changerEtatPaie(b, 'valider')">Valider</button>
+                  <button v-if="canManage && b.etat_paie === 'brouillon'" type="button" class="btn-secondary" :disabled="paieBusy" @click="ouvrirControlePaie(b)">Vérifier</button>
                   <button v-if="canManage && b.etat_paie === 'valide'" type="button" class="btn-primary" :disabled="paieBusy" @click="changerEtatPaie(b, 'remettre')">Remettre au salarié</button>
                 </div>
               </td>
@@ -485,7 +507,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import api from '@/services/api'
 import { useToast } from '@/composables/useToast'
 import FileTable from './RhFileTable.vue'
@@ -507,6 +529,9 @@ const rubriquesPaie = [
 const { confirm: confirmPaie } = useConfirm()
 const paieEditor = ref(null)
 const paieBusy = ref(false)
+const controlePaie = ref(null)
+const controlePaieRef = ref(null)
+const nombreControle = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 })
 const paieForm = reactive(paieVide())
 const profilImporte = ref('')
 const selectionPaie = ref(null)
@@ -642,6 +667,7 @@ async function chargerVariables(showMessage = true) {
 
 // Rouvre la saisie du bulletin encore modifiable.
 function modifierBrouillon(bulletin) {
+  controlePaie.value = null
   profilImporte.value = ''
   const values = paieVide()
   for (const key of Object.keys(values)) {
@@ -671,17 +697,44 @@ async function generateBulletin() {
   }
 }
 
+function montantControle(montant) {
+  if (montant === null) return '—'
+  const devise = controlePaie.value.devise
+  return `${nombreControle.format(montant)} ${devise === 'XOF' ? 'FCFA' : devise}`
+}
+
+// Charge les contrôles actuels avant de proposer la validation du brouillon.
+async function ouvrirControlePaie(bulletin) {
+  paieBusy.value = true
+  controlePaie.value = null
+  try {
+    const { data } = await api.get(`/rh/paie/bulletins/${bulletin.id}/controles`)
+    controlePaie.value = { ...data, bulletin }
+    await nextTick()
+    controlePaieRef.value?.focus()
+  } catch (error) {
+    toast.error(error.response?.data?.message || 'Impossible de charger les contrôles du bulletin.')
+  } finally {
+    paieBusy.value = false
+  }
+}
+
 async function changerEtatPaie(bulletin, action) {
   if (paieBusy.value) return
+  const valider = action === 'valider'
+  const controle = controlePaie.value
+  if (valider && (controle?.bulletin.id !== bulletin.id || controle.salaire_base_manquant)) return
   paieBusy.value = true
   try {
-    const valider = action === 'valider'
     if (!await confirmPaie({
       title: valider ? 'Valider le bulletin' : 'Remettre le bulletin',
       message: valider ? 'Confirmez que les bases, retenues et montants ont été vérifiés. La validation fige le PDF.' : 'Le salarié pourra télécharger le PDF dans son espace Saytu.',
       confirmLabel: valider ? 'Valider' : 'Remettre',
     })) return
-    await act(() => api.put(`/rh/paie/bulletins/${bulletin.id}/${action}`), valider ? 'Bulletin validé.' : 'Bulletin remis dans Saytu.')
+    await act(async () => {
+      await api.put(`/rh/paie/bulletins/${bulletin.id}/${action}`, valider ? { revision: controle.revision } : {})
+      controlePaie.value = null
+    }, valider ? 'Bulletin validé.' : 'Bulletin remis dans Saytu.')
   } finally {
     paieBusy.value = false
   }
