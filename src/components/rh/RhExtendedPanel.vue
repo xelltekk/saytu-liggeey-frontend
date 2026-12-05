@@ -308,6 +308,19 @@
             <label class="field-label">Indemnites<input v-model.number="paieForm.indemnites" type="number" min="0" step="1" class="input" /></label>
             <label class="field-label">Heures supplémentaires (minutes)<input v-model.number="paieForm.minutes_supplementaires" type="number" min="0" max="44640" step="1" class="input" /></label>
             <label class="field-label">Heures supplémentaires (montant)<input v-model.number="paieForm.heures_supplementaires" type="number" min="0" step="1" class="input" /></label>
+            <details class="rounded-lg border border-slate-200 p-3 sm:col-span-2" :open="paieForm.complements.length > 0 || undefined">
+              <summary class="cursor-pointer font-semibold">Compléments de salaire et classification</summary>
+              <label class="field-label mt-3">Convention collective<input v-model.trim="paieForm.convention" maxlength="100" class="input" /></label>
+              <label class="field-label mt-2">Catégorie ou classification<input v-model.trim="paieForm.classification" maxlength="80" class="input" /></label>
+              <p class="mt-3 text-sm">Ajoutez ici les gains qui ne sont pas déjà compris dans les primes ou indemnités saisies plus haut.</p>
+              <datalist id="suggestions-gains"><option v-for="libelle in suggestionsGains" :key="libelle" :value="libelle" /></datalist>
+              <div v-for="(ligne, index) in paieForm.complements" :key="index" class="mt-2 grid gap-2">
+                <label class="field-label">Libellé du gain<input v-model.trim="ligne.libelle" list="suggestions-gains" maxlength="80" class="input" required /></label>
+                <label class="field-label">Montant<input v-model.number="ligne.montant" type="number" min="0.01" step="0.01" class="input" required /></label>
+                <button type="button" class="btn-secondary" @click="paieForm.complements.splice(index, 1)">Retirer cette ligne</button>
+              </div>
+              <button type="button" class="btn-secondary mt-2" :disabled="paieForm.complements.length >= 16" @click="paieForm.complements.push({ libelle: '', montant: null })">+ Ajouter un gain</button>
+            </details>
             <label class="field-label">Retenues<input v-model.number="paieForm.retenues" type="number" min="0" step="1" class="input" /></label>
             <label class="field-label">Avances<input v-model.number="paieForm.avances" type="number" min="0" step="0.01" class="input" /></label>
             <label class="field-label sm:col-span-2">Cotisations salariales<input v-model.number="paieForm.cotisations_salariales" type="number" min="0" step="1" class="input" /></label>
@@ -520,11 +533,13 @@ const offreForm = reactive({ poste_id: null, titre: '', description: '', type_co
 const objectifForm = reactive({ employe_id: null, titre: '', description: '', date_debut: '', date_fin: '', cible: null, realise: 0, unite: '%', statut: 'en_cours' }), evaluationForm = reactive({ employe_id: null, periode_debut: '', periode_fin: '', note: null, statut: 'brouillon', commentaire: '' })
 const performanceSearch = ref(''), performanceFilter = ref('')
 const documentForm = reactive({ employe_id: null, type: 'autre', titre: '', date_document: '', date_expiration: '', statut: 'valide', description: '', visible_employe: false, fichier: null }), documentFilters = reactive({ search: '', type: '', statut: '', expiration: '' }), bulletinForm = reactive({ employe_id: null, periode: '', fichier: null }), bulletinFilters = reactive({ search: '', employe_id: null, annee: '', periode: '' })
+const suggestionsGains = ['Sursalaire', 'Prime d’ancienneté', 'Prime de responsabilité', 'Indemnité de logement', 'Indemnité de transport', 'Panier de jour', 'Panier de nuit']
 const rubriquesPaie = [
   { id: 'ir', label: 'Impôt sur le revenu (IR)' }, { id: 'trimf', label: 'TRIMF' },
   { id: 'ipres_salariale', label: 'IPRES · Part salariale' }, { id: 'ipm_salariale', label: 'IPM · Part salariale' },
   { id: 'ipres_patronale', label: 'IPRES · Part patronale' }, { id: 'css_patronale', label: 'CSS · Part patronale' },
   { id: 'ipm_patronale', label: 'IPM · Part patronale' },
+  { id: 'cfce_patronale', label: 'CFCE · Charge de l’employeur' },
 ]
 const { confirm: confirmPaie } = useConfirm()
 const paieEditor = ref(null)
@@ -561,6 +576,7 @@ const currentYear = String(new Date().getFullYear())
 const currentMonth = new Date().toISOString().slice(0, 7)
 const paiePreview = computed(() => {
   const brut = Number(paieForm.salaire_base || 0) + Number(paieForm.primes || 0) + Number(paieForm.indemnites || 0) + Number(paieForm.heures_supplementaires || 0)
+    + paieForm.complements.reduce((sum, ligne) => sum + Number(ligne.montant || 0), 0)
   const retenues = Number(paieForm.retenues || 0) + Number(paieForm.avances || 0) + Number(paieForm.cotisations_salariales || 0)
     + ['ir', 'trimf', 'ipres_salariale', 'ipm_salariale'].reduce((sum, id) => sum + montantPaie(id), 0)
   return { brut, retenues, net: Math.max(0, brut - retenues) }
@@ -624,7 +640,7 @@ function paieVide() {
   return { employe_id: null, periode: new Date().toISOString().slice(0, 7), date_paiement: '',
     salaire_base: 0, primes: 0, indemnites: 0, heures_supplementaires: 0, minutes_supplementaires: 0,
     retenues: 0, avances: 0, cotisations_salariales: 0, mode_paiement: 'virement', notes: '', reference_calcul: '',
-    bases: {}, taux: {}, ...Object.fromEntries(rubriquesPaie.map(({ id }) => [id, 0])) }
+    convention: '', classification: '', complements: [], bases: {}, taux: {}, ...Object.fromEntries(rubriquesPaie.map(({ id }) => [id, 0])) }
 }
 
 function tauxSaisi(id) { return paieForm.taux[id] != null && paieForm.taux[id] !== '' }
@@ -673,7 +689,8 @@ function modifierBrouillon(bulletin) {
   for (const key of Object.keys(values)) {
     if (bulletin[key] != null) values[key] = bulletin[key]
   }
-  for (const key of ['date_paiement', 'minutes_supplementaires', 'reference_calcul']) values[key] = bulletin.details?.[key] ?? values[key]
+  values.complements = (bulletin.details?.complements || []).map(ligne => ({ ...ligne }))
+  for (const key of ['convention', 'classification', 'date_paiement', 'minutes_supplementaires', 'reference_calcul']) values[key] = bulletin.details?.[key] ?? values[key]
   for (const { id } of rubriquesPaie) {
     values[id] = Number(bulletin.details?.rubriques?.[id]?.montant ?? 0)
     values.bases[id] = bulletin.details?.rubriques?.[id]?.base
