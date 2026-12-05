@@ -282,8 +282,21 @@
 
     <template v-else-if="section === 'paie'">
       <RhBulletinLecture v-if="paieSelection.bulletin" :key="paieSelection.bulletin" :id="String(paieSelection.bulletin)" />
-      <div v-if="canManage" class="grid gap-4 xl:grid-cols-[minmax(420px,520px)_1fr]">
-        <div class="space-y-4">
+        <section v-if="canManage" class="panel">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="title">Synthèse paie</h3>
+            <button type="button" class="btn-secondary" aria-controls="formulaires-paie" :aria-expanded="formulairesOuverts" @click="formulairesOuverts = !formulairesOuverts">{{ formulairesOuverts ? 'Masquer les formulaires' : 'Créer ou importer un bulletin' }}</button>
+          </div>
+          <div class="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <button v-for="card in payrollCards" :key="card.key" type="button" class="rounded-lg border border-slate-200 p-3 text-left transition hover:border-blue-300 hover:bg-blue-50" @click="applyPayrollQuickFilter(card.key)">
+              <p class="text-xs uppercase text-slate-500">{{ card.label }}</p>
+              <strong class="mt-1 block text-2xl" :class="card.color">{{ card.value }}</strong>
+            </button>
+          </div>
+          <p class="mt-3 text-xs text-slate-500">Les bulletins sont stockes de maniere securisee et accessibles uniquement au responsable RH et a l'employe concerne.</p>
+        </section>
+
+      <div v-if="canManage" v-show="formulairesOuverts" id="formulaires-paie" class="grid items-start gap-4 lg:grid-cols-2">
           <form class="panel grid gap-3 sm:grid-cols-2" ref="paieEditor" @submit.prevent="generateBulletin">
             <div class="sm:col-span-2">
               <h3 class="title">Generer une fiche de paie</h3>
@@ -358,20 +371,7 @@
             <input type="file" class="input" required @change="bulletinForm.fichier = $event.target.files[0]" />
             <button class="btn-secondary">Publier / remplacer par PDF</button>
           </form>
-        </div>
-
-        <section class="panel">
-          <h3 class="title">Synthese paie</h3>
-          <div class="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <button v-for="card in payrollCards" :key="card.key" type="button" class="rounded-lg border border-slate-200 p-3 text-left transition hover:border-blue-300 hover:bg-blue-50" @click="applyPayrollQuickFilter(card.key)">
-              <p class="text-xs uppercase text-slate-500">{{ card.label }}</p>
-              <strong class="mt-1 block text-2xl" :class="card.color">{{ card.value }}</strong>
-            </button>
-          </div>
-          <p class="mt-3 text-xs text-slate-500">Les bulletins sont stockes de maniere securisee et accessibles uniquement au responsable RH et a l'employe concerne.</p>
-        </section>
       </div>
-
       <section class="panel overflow-x-auto">
         <section v-if="controlePaie" ref="controlePaieRef" tabindex="-1" class="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-4" aria-labelledby="controle-paie-titre">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -406,10 +406,12 @@
           <button class="btn-secondary" @click="load">Actualiser</button>
         </div>
 
+        <RhActionsBulletins v-if="canManage" :choisis="bulletinsCoches" :lignes="bulletins" :actualiser="load" v-model:busy="paieBusy" @effacer="selectionBulletins = []" />
         <table class="w-full">
-          <thead><tr><th>Employe</th><th>Periode</th><th>Fichier</th><th>Brut</th><th>Retenues</th><th>Net</th><th>Publie le</th><th>Source</th><th>Action</th></tr></thead>
+          <thead><tr><th v-if="canManage"><input type="checkbox" aria-label="Sélectionner tous les bulletins disponibles de la liste" :disabled="paieBusy || !candidatsLot.length" :checked="candidatsLot.length > 0 && bulletinsCoches.length === candidatsLot.length" :indeterminate="bulletinsCoches.length > 0 && bulletinsCoches.length < candidatsLot.length" @change="selectionBulletins = $event.target.checked ? candidatsLot.map(b => b.id) : []" /></th><th>Employé</th><th>Période</th><th>Fichier</th><th>Brut</th><th>Retenues</th><th>Net</th><th>Publie le</th><th>Source</th><th>Action</th></tr></thead>
           <tbody>
             <tr v-for="b in bulletins" :key="b.id">
+              <td v-if="canManage"><input v-if="b.etat_paie === 'brouillon' || b.etat_paie === 'valide'" v-model="selectionBulletins" type="checkbox" :value="b.id" :disabled="paieBusy" :aria-label="'Sélectionner '+nom(b.employe)+' · '+b.periode" /></td>
               <td><strong class="text-slate-900">{{ nom(b.employe) }}</strong><p class="text-xs text-slate-500">{{ b.employe?.matricule || '-' }}</p></td>
               <td><strong class="text-slate-900">{{ b.periode_libelle || b.periode }}</strong><p class="text-xs text-slate-500">{{ b.periode }}</p></td>
               <td class="max-w-xs whitespace-normal"><span>{{ b.nom_original }}</span></td>
@@ -428,7 +430,7 @@
                 </div>
               </td>
             </tr>
-            <tr v-if="!bulletins.length"><td colspan="9" class="empty">Aucun bulletin de paie.</td></tr>
+            <tr v-if="!bulletins.length"><td :colspan="canManage ? 10 : 9" class="empty">Aucun bulletin de paie.</td></tr>
           </tbody>
         </table>
       </section>
@@ -524,6 +526,7 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import api from '@/services/api'
 import { useToast } from '@/composables/useToast'
+import RhActionsBulletins from './RhActionsBulletins.vue'
 import RhBulletinLecture from './RhBulletinLecture.vue'
 import FileTable from './RhFileTable.vue'
 import { useConfirm } from '@/composables/useConfirm'
@@ -545,6 +548,15 @@ const rubriquesPaie = [
 ]
 const { confirm: confirmPaie } = useConfirm()
 const paieEditor = ref(null)
+const formulairesOuverts = ref(false)
+const selectionBulletins = ref([])
+const candidatsLot = computed(() => bulletins.value.filter(b => ['brouillon','valide'].includes(b.etat_paie)))
+const bulletinsCoches = computed(() => candidatsLot.value.filter(b => selectionBulletins.value.includes(b.id)))
+// Limite les opérations aux lignes visibles après chaque changement de liste.
+watch(bulletins, () => { selectionBulletins.value = bulletinsCoches.value.map(b => b.id) })
+watch(bulletinFilters, () => { selectionBulletins.value = [] })
+watch(() => props.section, () => { selectionBulletins.value = [] })
+
 const paieBusy = ref(false)
 const controlePaie = ref(null)
 const controlePaieRef = ref(null)
@@ -701,7 +713,8 @@ function modifierBrouillon(bulletin) {
     values.taux[id] = bulletin.details?.rubriques?.[id]?.taux
   }
   Object.assign(paieForm, values)
-  paieEditor.value?.scrollIntoView({ block: 'start' })
+  formulairesOuverts.value = true
+  nextTick(() => paieEditor.value?.scrollIntoView({ block: 'start' }))
 }
 
 // Enregistre le brouillon ou applique une transition après confirmation.
@@ -774,6 +787,7 @@ function ouvrirPaieMois() {
   Object.assign(bulletinFilters, { search: '', annee: '', employe_id: id, periode: mois })
   if (!props.employes.some(e => e.id === id)) void chargerSalariePaie(id)
   if (ouvrir === '1') {
+    formulairesOuverts.value = true
     Object.assign(paieForm, paieVide(), { employe_id: Number(employe), periode: mois })
     profilImporte.value = ''
     void chargerVariables(false)
