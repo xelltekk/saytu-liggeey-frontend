@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="space-y-4">
     <template v-if="section === 'recrutement'">
       <div v-if="canManage" class="grid gap-4 xl:grid-cols-2">
@@ -285,7 +285,6 @@
         <section v-if="canManage" class="panel">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="title">Synthèse paie</h3>
-            <button type="button" class="btn-secondary" aria-controls="formulaires-paie" :aria-expanded="formulairesOuverts" @click="formulairesOuverts = !formulairesOuverts">{{ formulairesOuverts ? 'Masquer les formulaires' : 'Créer ou importer un bulletin' }}</button>
           </div>
           <div class="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
             <button v-for="card in payrollCards" :key="card.key" type="button" class="rounded-lg border border-slate-200 p-3 text-left transition hover:border-blue-300 hover:bg-blue-50" @click="applyPayrollQuickFilter(card.key)">
@@ -296,19 +295,23 @@
           <p class="mt-3 text-xs text-slate-500">Les bulletins sont stockes de maniere securisee et accessibles uniquement au responsable RH et a l'employe concerne.</p>
         </section>
 
-      <div v-if="canManage" v-show="formulairesOuverts" id="formulaires-paie" class="grid items-start gap-4 lg:grid-cols-2">
-          <form class="panel grid gap-3 sm:grid-cols-2" ref="paieEditor" @submit.prevent="generateBulletin">
+      <div class="grid min-w-0 items-start gap-4" :class="{ 'lg:grid-cols-[minmax(320px,32%)_minmax(0,1fr)]': canManage }">
+        <div v-if="canManage" id="formulaires-paie" class="min-w-0 space-y-4">
+          <form class="panel grid gap-3 sm:grid-cols-2" tabindex="-1" ref="paieEditor" @submit.prevent="generateBulletin">
             <div class="sm:col-span-2">
-              <h3 class="title">Generer une fiche de paie</h3>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="title">{{ bulletinEdite ? 'Modifier le bulletin · '+nom(bulletinEdite.employe) : 'Créer un bulletin de paie' }}</h3>
+                <button v-if="bulletinEdite" type="button" class="btn-secondary" :disabled="paieBusy" @click="nouveauBulletin">Nouveau bulletin</button>
+              </div>
               <p class="mt-1 text-sm text-slate-500">Saytu calcule le brut, les retenues, le net a payer et cree le PDF.</p>
             </div>
             <label class="field-label sm:col-span-2">Employe
-              <select v-model.number="paieForm.employe_id" class="input" required>
+              <select v-model.number="paieForm.employe_id" :disabled="!!bulletinEdite" class="input" required>
                 <option :value="null">Choisir un employe</option>
                 <option v-for="e in employesPaie" :key="e.id" :value="e.id">{{ nom(e) }}</option>
               </select>
             </label>
-            <label class="field-label">Periode<input v-model="paieForm.periode" type="month" class="input" required /></label>
+            <label class="field-label">Periode<input v-model="paieForm.periode" :disabled="!!bulletinEdite" type="month" class="input" required /></label>
             <label class="field-label">Date de paiement<input v-model="paieForm.date_paiement" type="date" class="input" required /></label>
             <button type="button" class="btn-secondary sm:col-span-2" :disabled="paieBusy || !paieForm.employe_id || !paieForm.periode" @click="chargerVariables()">Préremplir depuis la paie du mois</button>
             <p v-if="profilImporte" class="text-xs text-slate-600 sm:col-span-2">Profil appliqué depuis {{ profilImporte }}. La prime fixe est ajoutée aux primes variables du mois.</p>
@@ -372,7 +375,7 @@
             <button class="btn-secondary">Publier / remplacer par PDF</button>
           </form>
       </div>
-      <section class="panel overflow-x-auto">
+      <section aria-label="Liste des bulletins" class="panel min-w-0">
         <section v-if="controlePaie" ref="controlePaieRef" tabindex="-1" class="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-4" aria-labelledby="controle-paie-titre">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 id="controle-paie-titre" class="font-semibold">Contrôle du bulletin · {{ nom(controlePaie.bulletin.employe) }} · {{ controlePaie.bulletin.periode }}</h3>
@@ -395,7 +398,7 @@
                     @click="changerEtatPaie(controlePaie.bulletin, 'valider')">Valider le bulletin</button>
           </div>
         </section>
-        <div class="mb-3 grid gap-2 lg:grid-cols-[1fr_220px_150px_170px_auto]">
+        <div class="mb-3 grid gap-2 sm:grid-cols-2 2xl:grid-cols-[minmax(120px,1fr)_minmax(110px,1fr)_90px_140px_auto]">
           <input v-model="bulletinFilters.search" class="input" placeholder="Rechercher employe, periode, fichier..." @keyup.enter="load" />
           <select v-if="canManage" v-model.number="bulletinFilters.employe_id" class="input" @change="load">
             <option :value="null">Tous les employes</option>
@@ -407,12 +410,21 @@
         </div>
 
         <RhActionsBulletins v-if="canManage" :choisis="bulletinsCoches" :lignes="bulletins" :actualiser="load" v-model:busy="paieBusy" @effacer="selectionBulletins = []" />
-        <table class="w-full">
-          <thead><tr><th v-if="canManage"><input type="checkbox" aria-label="Sélectionner tous les bulletins disponibles de la liste" :disabled="paieBusy || !candidatsLot.length" :checked="candidatsLot.length > 0 && bulletinsCoches.length === candidatsLot.length" :indeterminate="bulletinsCoches.length > 0 && bulletinsCoches.length < candidatsLot.length" @change="selectionBulletins = $event.target.checked ? candidatsLot.map(b => b.id) : []" /></th><th>Employé</th><th>Période</th><th>Fichier</th><th>Brut</th><th>Retenues</th><th>Net</th><th>Publie le</th><th>Source</th><th>Action</th></tr></thead>
+        <div class="overflow-x-auto"><table class="w-full">
+          <thead><tr><th v-if="canManage"><input type="checkbox" aria-label="Sélectionner tous les bulletins disponibles de la liste" :disabled="paieBusy || !candidatsLot.length" :checked="candidatsLot.length > 0 && bulletinsCoches.length === candidatsLot.length" :indeterminate="bulletinsCoches.length > 0 && bulletinsCoches.length < candidatsLot.length" @change="selectionBulletins = $event.target.checked ? candidatsLot.map(b => b.id) : []" /></th><th>Employé</th><th>Action</th><th>Période</th><th>Fichier</th><th>Brut</th><th>Retenues</th><th>Net</th><th>Publie le</th><th>Source</th></tr></thead>
           <tbody>
-            <tr v-for="b in bulletins" :key="b.id">
+            <tr v-for="b in bulletins" :key="b.id" :class="{ 'bg-blue-50': bulletinEdite?.id === b.id }">
               <td v-if="canManage"><input v-if="b.etat_paie === 'brouillon' || b.etat_paie === 'valide'" v-model="selectionBulletins" type="checkbox" :value="b.id" :disabled="paieBusy" :aria-label="'Sélectionner '+nom(b.employe)+' · '+b.periode" /></td>
               <td><strong class="text-slate-900">{{ nom(b.employe) }}</strong><p class="text-xs text-slate-500">{{ b.employe?.matricule || '-' }}</p></td>
+              <td>
+                <div v-if="canManage" class="mb-1 text-xs font-semibold">{{ { brouillon: 'Brouillon', valide: 'Validé', remis: 'Remis' }[b.etat_paie] }}</div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" class="btn-secondary" @click="download('/rh/paie/bulletins/', b)">Télécharger</button>
+                  <button v-if="canManage && b.etat_paie === 'brouillon'" type="button" class="btn-secondary" :disabled="paieBusy" @click="modifierBrouillon(b)">Modifier</button>
+                  <button v-if="canManage && b.etat_paie === 'brouillon'" type="button" class="btn-secondary" :disabled="paieBusy" @click="ouvrirControlePaie(b)">Vérifier</button>
+                  <button v-if="canManage && b.etat_paie === 'valide'" type="button" class="btn-primary" :disabled="paieBusy" @click="changerEtatPaie(b, 'remettre')">Remettre au salarié</button>
+                </div>
+              </td>
               <td><strong class="text-slate-900">{{ b.periode_libelle || b.periode }}</strong><p class="text-xs text-slate-500">{{ b.periode }}</p></td>
               <td class="max-w-xs whitespace-normal"><span>{{ b.nom_original }}</span></td>
               <td>{{ b.brut ? money(b.brut) : '-' }}</td>
@@ -420,20 +432,12 @@
               <td><strong class="text-green-700">{{ b.net_a_payer ? money(b.net_a_payer) : '-' }}</strong></td>
               <td>{{ date(b.published_at || b.created_at) }}</td>
               <td><span class="badge" :class="b.source === 'genere' ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-700'">{{ b.source_libelle || 'Publie' }}</span><p class="text-xs text-slate-400">{{ b.taille_libelle || '-' }}</p></td>
-              <td>
-                <div v-if="canManage" class="mb-1 text-xs font-semibold">{{ { brouillon: 'Brouillon', valide: 'Validé', remis: 'Remis' }[b.etat_paie] }}</div>
-                <div class="flex flex-wrap gap-2">
-                  <button type="button" class="btn-secondary" @click="download('/rh/paie/bulletins/', b)">Télécharger</button>
-                  <button v-if="canManage && b.etat_paie === 'brouillon'" type="button" class="btn-secondary" @click="modifierBrouillon(b)">Modifier</button>
-                  <button v-if="canManage && b.etat_paie === 'brouillon'" type="button" class="btn-secondary" :disabled="paieBusy" @click="ouvrirControlePaie(b)">Vérifier</button>
-                  <button v-if="canManage && b.etat_paie === 'valide'" type="button" class="btn-primary" :disabled="paieBusy" @click="changerEtatPaie(b, 'remettre')">Remettre au salarié</button>
-                </div>
-              </td>
             </tr>
             <tr v-if="!bulletins.length"><td :colspan="canManage ? 10 : 9" class="empty">Aucun bulletin de paie.</td></tr>
           </tbody>
-        </table>
+        </table></div>
       </section>
+      </div>
     </template>
 
     <template v-else>
@@ -548,7 +552,7 @@ const rubriquesPaie = [
 ]
 const { confirm: confirmPaie } = useConfirm()
 const paieEditor = ref(null)
-const formulairesOuverts = ref(false)
+const bulletinEdite = ref(null)
 const selectionBulletins = ref([])
 const candidatsLot = computed(() => bulletins.value.filter(b => ['brouillon','valide'].includes(b.etat_paie)))
 const bulletinsCoches = computed(() => candidatsLot.value.filter(b => selectionBulletins.value.includes(b.id)))
@@ -697,6 +701,13 @@ async function chargerVariables(showMessage = true) {
   }
 }
 
+// Réinitialise les champs pour commencer un nouveau bulletin.
+function nouveauBulletin() {
+  bulletinEdite.value = null
+  Object.assign(paieForm, paieVide())
+  profilImporte.value = ''
+}
+
 // Rouvre la saisie du bulletin encore modifiable.
 function modifierBrouillon(bulletin) {
   controlePaie.value = null
@@ -712,9 +723,13 @@ function modifierBrouillon(bulletin) {
     values.bases[id] = bulletin.details?.rubriques?.[id]?.base
     values.taux[id] = bulletin.details?.rubriques?.[id]?.taux
   }
+  bulletinEdite.value = bulletin
+  if (bulletin.employe) selectionPaie.value = { ...bulletin.employe, id: bulletin.employe_id }
   Object.assign(paieForm, values)
-  formulairesOuverts.value = true
-  nextTick(() => paieEditor.value?.scrollIntoView({ block: 'start' }))
+  nextTick(() => {
+    paieEditor.value?.focus({ preventScroll: true })
+    paieEditor.value?.scrollIntoView({ block: 'start' })
+  })
 }
 
 // Enregistre le brouillon ou applique une transition après confirmation.
@@ -723,8 +738,7 @@ async function generateBulletin() {
   paieBusy.value = true
   try {
     await act(() => api.post('/rh/paie/generer-bulletin', paieForm).then(() => {
-      Object.assign(paieForm, paieVide())
-      profilImporte.value = ''
+      nouveauBulletin()
     }), 'Brouillon enregistré.')
   } finally {
     paieBusy.value = false
@@ -787,7 +801,7 @@ function ouvrirPaieMois() {
   Object.assign(bulletinFilters, { search: '', annee: '', employe_id: id, periode: mois })
   if (!props.employes.some(e => e.id === id)) void chargerSalariePaie(id)
   if (ouvrir === '1') {
-    formulairesOuverts.value = true
+    bulletinEdite.value = null
     Object.assign(paieForm, paieVide(), { employe_id: Number(employe), periode: mois })
     profilImporte.value = ''
     void chargerVariables(false)
