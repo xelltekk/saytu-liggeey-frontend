@@ -295,6 +295,7 @@
           <p class="mt-3 text-xs text-slate-500">Les bulletins sont stockes de maniere securisee et accessibles uniquement au responsable RH et a l'employe concerne.</p>
         </section>
 
+      <RhSuiviSalaires v-if="canManage" />
       <div class="grid min-w-0 items-start gap-4" :class="{ 'lg:grid-cols-[minmax(320px,32%)_minmax(0,1fr)]': canManage }">
         <div v-if="canManage" id="formulaires-paie" class="min-w-0 space-y-4">
           <form class="panel grid gap-3 sm:grid-cols-2" tabindex="-1" ref="paieEditor" @submit.prevent="generateBulletin">
@@ -360,6 +361,7 @@
                 <div><span class="block text-xs uppercase text-slate-500">Net</span><strong class="text-green-700">{{ money(paiePreview.net) }}</strong></div>
               </div>
             </div>
+            <label v-if="bulletinEdite" class="field-label sm:col-span-2">Motif de la correction<input v-model.trim="paieForm.motif_correction" class="input" maxlength="300" placeholder="Ex. Correction de la prime de transport" /></label>
             <textarea v-model="paieForm.notes" rows="2" class="input sm:col-span-2" placeholder="Notes internes ou mention sur la paie"></textarea>
             <button class="btn-primary sm:col-span-2" :disabled="paieBusy">Enregistrer le brouillon</button>
           </form>
@@ -424,6 +426,7 @@
                   <button v-if="canManage && b.etat_paie === 'brouillon'" type="button" class="btn-secondary" :disabled="paieBusy" @click="ouvrirControlePaie(b)">Vérifier</button>
                   <button v-if="canManage && b.etat_paie === 'valide'" type="button" class="btn-primary" :disabled="paieBusy" @click="changerEtatPaie(b, 'remettre')">Remettre au salarié</button>
                 </div>
+                <RhHistoriquePaie v-if="canManage" :id="b.id" />
               </td>
               <td><strong class="text-slate-900">{{ b.periode_libelle || b.periode }}</strong><p class="text-xs text-slate-500">{{ b.periode }}</p></td>
               <td class="max-w-xs whitespace-normal"><span>{{ b.nom_original }}</span></td>
@@ -530,6 +533,8 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import api from '@/services/api'
 import { useToast } from '@/composables/useToast'
+import RhSuiviSalaires from './RhSuiviSalaires.vue'
+import RhHistoriquePaie from './RhHistoriquePaie.vue'
 import RhActionsBulletins from './RhActionsBulletins.vue'
 import RhBulletinLecture from './RhBulletinLecture.vue'
 import FileTable from './RhFileTable.vue'
@@ -658,7 +663,7 @@ function paieVide() {
   return { employe_id: null, periode: new Date().toISOString().slice(0, 7), date_paiement: '',
     salaire_base: 0, primes: 0, indemnites: 0, heures_supplementaires: 0, minutes_supplementaires: 0,
     retenues: 0, avances: 0, cotisations_salariales: 0, mode_paiement: 'virement', notes: '', reference_calcul: '',
-    convention: '', classification: '', complements: [], bases: {}, taux: {}, ...Object.fromEntries(rubriquesPaie.map(({ id }) => [id, 0])) }
+    motif_correction: '', convention: '', classification: '', complements: [], bases: {}, taux: {}, ...Object.fromEntries(rubriquesPaie.map(({ id }) => [id, 0])) }
 }
 
 function tauxSaisi(id) { return paieForm.taux[id] != null && paieForm.taux[id] !== '' }
