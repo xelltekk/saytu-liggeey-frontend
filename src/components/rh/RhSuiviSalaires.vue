@@ -13,7 +13,7 @@
         <label>Journal de paie<select v-model="options.journal_id" class="input" required><option v-for="j in options.journaux" :key="j.id" :value="j.id">{{ j.libelle }}</option></select></label>
         <label v-for="([nom,prefixe],cle) in options.rubriques" :key="cle">{{ nom }}
           <select v-model="options.affectations[cle]" class="input" :required="['brut','net'].includes(cle)">
-            <option :value="null">Choisir un compte</option><option v-for="c in options.comptes.filter(c=>String(c.numero).startsWith(prefixe))" :key="c.id" :value="c.id">{{ c.numero }} · {{ c.libelle }}</option>
+            <option :value="null">Choisir un compte</option><option v-for="c in options.comptes.filter(c=>cle === 'net' && options.comptes_net ? options.comptes_net.includes(c.id) : String(c.numero).startsWith(prefixe))" :key="c.id" :value="c.id">{{ c.numero }} · {{ c.libelle }}</option>
           </select>
         </label>
         <button class="btn-primary" :disabled="busy">Enregistrer les affectations</button>
