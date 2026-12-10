@@ -34,7 +34,7 @@
         </div>
         <div>
           <p class="text-xs font-black uppercase tracking-[0.14em] text-cyan-700">Source</p>
-          <p class="mt-1 font-bold text-slate-900">{{ sourceLabel(ecriture.source) }}</p>
+          <p class="mt-1 font-bold text-slate-900">{{ sourceLabel(ecriture.source, ecriture.source_type) }}</p>
         </div>
       </div>
 
@@ -125,7 +125,8 @@ function goBack() {
 function formatPrice(n) { return new Intl.NumberFormat('fr-FR').format(Math.round(n || 0)) }
 function formatDate(d) { return d ? new Date(d).toLocaleDateString('fr-FR') : '–' }
 
-function sourceLabel(source) {
+function sourceLabel(source, sourceType) {
+  if (sourceType === 'rh_paie') return 'Auto - Paie'
   return {
     manuelle: 'Manuelle',
     auto_facture: 'Auto - Facture',
