@@ -2722,6 +2722,10 @@ async function submitInventoryLine(stock) {
   }
 }
 
+watch(() => route.query.tab, tab => {
+  if (route.path === '/stock' && validTabs.includes(tab)) onglet.value = tab
+})
+
 watch(onglet, () => {
   if (onglet.value !== 'mouvements') {
     filters.type = ''

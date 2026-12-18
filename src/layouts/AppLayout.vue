@@ -273,9 +273,11 @@
           class="app-surface min-w-0 bg-white rounded-2xl lg:rounded-3xl border border-slate-100 shadow-sm p-3 transition-colors sm:p-4 lg:p-6"
         >
           <SaytuAssistant
-            v-if="menuItems.some(item => item.to === '/prospection') && ['admin', 'gerant', 'commercial'].includes(roleForAccess(auth.user))"
-            :key="moduleSessionIdentity(auth.user)"
+            v-if="assistantAccess.length"
+            :key="[moduleSessionIdentity(auth.user), modules.revision, assistantAccess.join(',')].join(':')"
             :home="route.path === '/'"
+            :access="assistantAccess"
+            :name="auth.user?.name"
           />
           <router-view v-slot="{ Component, route: viewRoute }">
             <ModuleRouteCache :component="Component" :route="viewRoute" />
@@ -717,6 +719,23 @@ const menuItems = computed(() => {
 
   // Chaque domaine migré fournit ses menus ; les domaines historiques gardent leurs règles actuelles.
   return projectModuleMenus(tousLesMenus, modules.context).filter(canAccessMenuItem)
+})
+
+const assistantAccess = computed(() => {
+  const role = roleForAccess(auth.user)
+  const paths = new Set(menuItems.value.map(item => item.to))
+  const allowed = []
+  if (paths.has('/prospection') && ['admin','gerant','commercial'].includes(role)) allowed.push('prospection')
+  if (paths.has('/stock') && ['admin','gerant','magasinier','comptable'].includes(role)) allowed.push('stock')
+  if (['admin','gerant','commercial','comptable'].includes(role)) {
+    if (paths.has('/devis')) allowed.push('devis')
+    if (paths.has('/factures')) allowed.push('factures')
+  }
+  if (!allowed.length) return []
+  if (paths.has('/produits')) allowed.push('produits')
+  if (role === 'commercial') allowed.push('salesOnly')
+  if (allowed.includes('prospection') && (role === 'admin' || userHasPermission('prospection.create'))) allowed.push('createTask')
+  return allowed
 })
 
 function canAccessMenuItem(item) {

@@ -193,6 +193,10 @@ onMounted(async () => {
       commercial_id: commerciaux.value.some(user => user.id === Number(route.query.commercial_id))
         ? Number(route.query.commercial_id)
         : null,
+      ...(route.query.from === 'assistant' && typeof route.query.reference === 'string' ? {
+        type_action: 'relance',
+        objet: ((route.query.document === 'facture' ? 'Relancer la facture ' : 'Relancer le devis ') + route.query.reference).slice(0, 191),
+      } : {}),
       ...(isQuoteFollowup.value ? {
         type_action: 'relance',
         objet: ('Relancer le devis ' + (typeof route.query.devis === 'string' ? route.query.devis : '')).trim().slice(0, 191),

@@ -12,11 +12,15 @@
       <section class="wrap">
         <header class="flex items-center justify-between p-5">
           <div><h2 id="saytu-title" class="text-lg font-bold">✦ SAYTU AI</h2>
-            <p class="text-xs">Assistant commercial · Lecture seule</p></div>
+            <p class="text-xs">Questions et actions · {{ displayName }}</p></div>
           <button aria-label="Fermer" class="p-2 text-xl" @click="panel.close()">×</button>
         </header>
         <div ref="thread" class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
-          <div v-if="stats" class="card">
+          <div v-if="!history.length && !review" class="card">
+            <strong>Bonjour {{ displayName }}</strong>
+            <p class="mt-1">Posez une question sur vos données ou demandez un conseil général à Gemini.</p>
+          </div>
+          <div v-if="stats && !history.length && !review" class="card">
             <strong>Vos priorités</strong>
             <p class="my-2">{{ answer('priorités', stats).text }}</p>
             <RouterLink v-if="stats.next" :to="'/prospection/actions/' + stats.next.id" @click="panel.close()">
@@ -24,11 +28,36 @@
             </RouterLink>
             <RouterLink class="mt-2 block" to="/prospection/suivi" @click="panel.close()">Voir le suivi commercial →</RouterLink>
           </div>
-          <div v-for="(item,i) in history" :key="i">
+          <div v-for="(item,i) in history" :key="i" data-answer>
             <div class="question">{{ item.q }}</div>
-            <div class="card">{{ item.text }}</div>
+            <div class="card">
+              <p class="mb-1 text-xs font-semibold text-indigo-700">{{ item.source || 'SAYTU LIGGEEY' }}</p>
+              <p>{{ item.text }}</p>
+              <div v-for="(row,j) in item.rows" :key="j" class="mt-3 border-t pt-2">
+                <strong>{{ row.title }}</strong>
+                <p class="text-xs text-slate-600">{{ row.detail }}</p>
+                <div class="mt-2 flex flex-wrap gap-1">
+                  <button v-for="a in row.actions" :key="a.label" type="button" class="chip"
+                    :disabled="busy" @click="act(a)">{{ a.label }}</button>
+                </div>
+              </div>
+              <div v-if="item.actions?.length || item.guide" class="mt-3 flex flex-wrap gap-1">
+                <button v-for="a in item.actions" :key="a.label" type="button" class="chip" :disabled="busy" @click="act(a)">{{ a.label }} →</button>
+                <button v-if="item.guide" class="chip" :disabled="busy" @click="guide(item)">Conseils Gemini</button>
+              </div>
+              <p v-if="item.plan" class="mt-3 rounded-lg bg-indigo-50 p-3">{{ item.plan }}</p>
+            </div>
           </div>
-          <div v-if="draft" class="card">
+          <form v-if="review" class="card" @submit.prevent="askGemini">
+            <label for="general-question" class="font-semibold">Question générale à Gemini</label>
+            <p class="my-2 text-xs">Pour un conseil général, Google pourra utiliser cette question pour améliorer ses services. Retirez les noms, coordonnées, chiffres internes et toute information confidentielle. Gemini ne voit ni vos dossiers ni cet historique.</p>
+            <textarea id="general-question" v-model="general" required minlength="5" maxlength="500" rows="3" class="w-full rounded-lg border p-2" :disabled="busy" />
+            <div class="mt-2 flex flex-wrap gap-2">
+              <button class="chip bg-indigo-50" :disabled="busy || general.trim().length < 5">Envoyer à Gemini</button>
+              <button type="button" class="chip" :disabled="busy" @click="review=false; general=''">Annuler</button>
+            </div>
+          </form>
+          <div v-if="draft && !review" class="card" data-draft>
             <label for="saytu-draft" class="font-semibold">Brouillon à relire</label>
             <textarea id="saytu-draft" v-model="draftText" :disabled="busy" rows="6" maxlength="1500" class="mt-2 w-full rounded-lg border p-2" />
             <fieldset v-if="stats?.gemini" class="my-3 space-y-2 rounded-xl bg-indigo-50 p-3" :disabled="busy">
@@ -63,20 +92,20 @@
               <button class="chip" :disabled="busy" @click="draft=false">Fermer</button>
             </div>
           </div>
-          <p v-if="busy">Rédaction en cours…</p>
+          <p v-if="busy">Recherche en cours…</p>
           <p v-if="notice" role="status">{{ notice }}</p>
-          <button v-if="!stats" class="chip" @click="refresh">{{ loading ? 'Actualisation…' : 'Réessayer' }}</button>
         </div>
-        <footer class="space-y-3 border-t bg-white p-4">
-          <div class="flex flex-wrap gap-2">
-            <button v-for="q in ['Résumé','Mes prospects','Préparer une relance de devis','Brouillon de relance de paiement']" :key="q" class="chip" :disabled="busy || !stats" @click="ask(q)">{{ q }}</button>
+        <footer v-if="!review" class="space-y-3 border-t bg-white p-4">
+          <div class="flex gap-2 overflow-x-auto pb-1">
+            <button v-if="draft" class="chip shrink-0" :disabled="busy" @click="focusSection('[data-draft]')">Mon brouillon</button>
+            <button v-for="q in questions" :key="q" class="chip shrink-0" :disabled="busy" @click="ask(q)">{{ q }}</button>
           </div>
           <form class="flex gap-2" @submit.prevent="ask(input)">
-            <input v-model="input" aria-label="Question commerciale" maxlength="250" placeholder="Combien de tâches en retard ?" class="min-w-0 flex-1 rounded-xl border p-3">
-            <button class="send" :disabled="busy || !stats || !input.trim()" aria-label="Poser la question">↑</button>
+            <input v-model="input" aria-label="Votre question" :disabled="busy" maxlength="500" placeholder="Posez votre question…" class="min-w-0 flex-1 rounded-xl border p-3">
+            <button class="send" :disabled="busy || !input.trim()" aria-label="Poser la question">↑</button>
           </form>
-          <div class="flex justify-between text-xs text-slate-600">
-            <span>Questions traitées localement</span>
+          <div class="flex justify-between gap-2 text-xs text-slate-600">
+            <button class="chip" :disabled="busy" @click="reviewQuestion(input)">Question à Gemini</button>
             <button :disabled="busy" class="underline" @click="clear">Effacer la discussion</button>
           </div>
         </footer>
@@ -86,11 +115,18 @@
 </template>
 
 <script setup>
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import api from '@/services/api'
 import { answer } from './saytuAi.mjs'
+import { businessAnswer, suggestions } from './assistantQuestions.mjs'
 
-const props = defineProps({ home: Boolean })
+const props = defineProps({ home: Boolean, access: { type: Array, required: true }, name: String })
+const router = useRouter()
+const review = ref(false), general = ref(''), reference = ref('')
+const questions = computed(() => suggestions(props.access))
+const canFollow = computed(() => props.access.includes('prospection'))
+const displayName = computed(() => props.name?.trim().split(' ')[0] || '')
 const panel = ref(), thread = ref(), stats = ref(null), history = ref([])
 const draft = ref(false), draftText = ref(''), input = ref(''), notice = ref('')
 const tone = ref('courtois'), channel = ref('email'), topic = ref('devis'), variant = ref('')
@@ -98,47 +134,105 @@ watch([tone, channel], () => { variant.value = '' })
 const busy = ref(false), loading = ref(false)
 const endpoint = '/prospection/assistant'
 async function refresh() {
-  if (loading.value) return
+  if (!canFollow.value || loading.value) return
   loading.value = true
-  notice.value = ''
   try {
     stats.value = (await api.get(endpoint)).data
-  } catch {
-    stats.value = null
-    clear()
-    notice.value = 'Suivi indisponible. Vérifiez votre accès à la prospection.'
-  } finally { loading.value = false }
+  } catch { stats.value = null }
+  finally { loading.value = false }
 }
 watch(() => props.home, home => { if (home) refresh() }, { immediate: true })
 function show() {
   panel.value.showModal()
   refresh()
+  scrollDown()
 }
 function clear() {
   history.value = []
-  input.value = notice.value = draftText.value = ''
-  variant.value = ''
-  draft.value = false
+  general.value = reference.value = input.value = notice.value = draftText.value = variant.value = ''
+  draft.value = review.value = false
 }
 async function scrollDown() {
   await nextTick()
   if (thread.value) thread.value.scrollTop = thread.value.scrollHeight
 }
-async function ask(q) {
-  if (!q.trim() || busy.value || !stats.value || loading.value) return
-  await refresh()
-  if (!stats.value) return
-  const result = answer(q, stats.value)
-  if (result.draft) {
-    if (draft.value && draftText.value && !window.confirm('Remplacer le brouillon en cours ?')) return
-    topic.value = result.topic
-    variant.value = ''
-    draftText.value = result.draft
-    draft.value = true
-  }
-  history.value = [...history.value.slice(-19), { q, text: result.text || 'Modèle local prêt à personnaliser.' }]
-  input.value = ''
+async function focusSection(selector) {
+  await nextTick()
+  const items = thread.value?.querySelectorAll(selector)
+  items?.[items.length - 1]?.scrollIntoView({ block: 'start' })
+}
+function append(entry) {
+  history.value = [...history.value.slice(-19), entry]
+  focusSection(entry.draft ? '[data-draft]' : '[data-answer]')
+}
+function openDraft(kind, number = '') {
+  if (draft.value && draftText.value && !window.confirm('Remplacer le brouillon en cours ?')) return false
+  topic.value = kind
+  reference.value = number
+  variant.value = ''
+  draftText.value = answer('Préparer une relance de ' + kind, {}).draft.replace('[référence]', () => number || '[référence]')
+  draft.value = true
+  focusSection('[data-draft]')
+  return true
+}
+function act(action) {
+  if (action.to) {
+    panel.value.close()
+    router.push(action.to)
+  } else if (action.kind) openDraft(action.kind, action.reference)
+}
+function reviewQuestion(text) {
+  general.value = text
+  input.value = notice.value = ''
+  review.value = true
   scrollDown()
+}
+function failure(e) {
+  const status = e.response?.status
+  if (status === 403 || status === 401) {
+    clear()
+    stats.value = null
+    notice.value = 'Accès indisponible. Vérifiez vos droits.'
+  } else if (status === 422) notice.value = 'Vérifiez le texte et retirez les coordonnées, liens et numéros.'
+  else if (status === 429) notice.value = 'Limite atteinte. Les questions locales restent disponibles.'
+  else notice.value = 'Service indisponible. Réessayez dans un instant.'
+}
+async function ask(q) {
+  if (!q.trim() || busy.value || review.value) return
+  busy.value = true
+  notice.value = ''
+  try {
+    const result = await businessAnswer(q.trim(), props.access, async (url,params) => (await api.get(url,{params})).data)
+    if (result.review) return reviewQuestion(q)
+    if (result.draft && !openDraft(result.topic)) return
+    append({ q, ...result, text:result.text || 'Brouillon prêt à personnaliser.' })
+    input.value = ''
+  } catch (e) { failure(e); scrollDown() }
+  finally { busy.value = false }
+}
+async function askGemini() {
+  if (!review.value || busy.value || general.value.trim().length < 5) return
+  busy.value = true
+  notice.value = ''
+  try {
+    const question = general.value.trim()
+    const { data } = await api.post('/saytu-ai/question', { module:props.access[0], question, consent:true })
+    append({ q:question, text:data.text, source:'Gemini · Conseil général à vérifier' })
+    general.value = ''
+    review.value = false
+  } catch (e) { failure(e); scrollDown() }
+  finally { busy.value = false }
+}
+async function guide(item) {
+  if (busy.value) return
+  busy.value = true
+  notice.value = ''
+  try {
+    const [module, scenario] = item.guide
+    const { data } = await api.post('/saytu-ai/conseil', { module, scenario })
+    item.plan = 'Gemini · Conseils sur ce thème\n' + data.text
+  } catch (e) { failure(e); scrollDown() }
+  finally { busy.value = false }
 }
 async function copy() {
   try {
@@ -160,7 +254,7 @@ async function generate() {
     const { data } = await api.post(endpoint + '/gemini', {
       topic: topic.value, tone: tone.value, channel: channel.value,
     })
-    variant.value = data.text
+    variant.value = data.text.replaceAll('[référence]', () => reference.value || '[référence]')
   } catch (error) {
     notice.value = error.response?.status === 429
       ? 'Limite de rédaction atteinte. Vous pouvez utiliser votre brouillon local.'
@@ -191,7 +285,7 @@ async function rewrite() {
 .brief,.launcher{display:flex;align-items:center;gap:.65rem;border-radius:1rem;font-size:.875rem;padding:.85rem 1.1rem}
 .brief{width:100%;flex-wrap:wrap;margin-bottom:1rem;gap:1rem}
 .launcher{position:fixed;right:1.25rem;bottom:calc(1.25rem + env(safe-area-inset-bottom));z-index:35;box-shadow:0 6px 22px #38248040;font-weight:700;border-radius:2rem}
-dialog{margin:0 0 0 auto;width:min(100%,420px);max-width:100%;height:100dvh;max-height:100dvh;padding:0;color:#172554;background:#f4f6fc;font-size:14px}
+dialog{margin:0 0 0 auto;width:min(100%,470px);max-width:100%;height:100dvh;max-height:100dvh;padding:0;color:#172554;background:#f4f6fc;font-size:14px}
 dialog::backdrop{background:#10163455}
 .wrap{display:flex;flex-direction:column;height:100%}
 .card,.question{padding:1rem;border-radius:1rem;white-space:pre-line;overflow-wrap:anywhere;background:white;line-height:1.6}
