@@ -26,6 +26,9 @@
         </div>
       </div>
 
+      <SaytuInsights v-if="!isCustomizingDashboard" module="dashboard" :items="dailyInsights"
+        scope="Indicateurs du tableau de bord" @open="$router.push($event)" />
+
       <div v-if="isCustomizingDashboard" class="dashboard-layout-hint">
         Glissez un bloc ou utilisez Monter / Descendre pour personnaliser votre tableau de bord. L’ordre est sauvegardé sur ce navigateur.
       </div>
@@ -457,6 +460,8 @@
 </template>
 
 <script setup>
+import SaytuInsights from '@/components/SaytuInsights.vue'
+import { dashboardInsights } from '@/components/saytuInsights.mjs'
 import DashboardMetricIcon from '@/components/DashboardMetricIcon.vue'
 import { usePageReactivation } from '@/composables/usePageReactivation'
 import { ref, computed, onMounted, onBeforeUnmount, onActivated, onDeactivated, h, resolveComponent, watch } from 'vue'
@@ -540,6 +545,12 @@ const isCommercial = computed(() => dashboardScope.value === 'commercial' || use
 const isStockManager = computed(() => dashboardScope.value === 'stock' || userRole.value === 'magasinier' || userRole.value.includes('stock'))
 const isManagerDashboard = computed(() => hasAnyRole(auth.user, ['admin', 'gerant']))
 const isBusinessDashboard = computed(() => dashboardScope.value === 'business' && !isCommercial.value && !isStockManager.value)
+const dailyInsights = computed(() => {
+  if (isStockManager.value && widget('stock')) return dashboardInsights(kpi.value, 'stock')
+  if (isCommercial.value && widget('quotes')) return dashboardInsights(kpi.value, 'commercial')
+  if (isBusinessDashboard.value && widget('revenue')) return dashboardInsights(kpi.value, 'business')
+  return []
+})
 const hasKpiCards = computed(() => (isBusinessDashboard.value && (widget('revenue') || widget('receipts'))) || (isCommercial.value && (widget('clients') || widget('quotes'))) || (isStockManager.value && widget('stock')))
 const dashboardLayoutStorageKey = computed(() => `${DASHBOARD_LAYOUT_STORAGE_PREFIX}.${userRole.value || 'user'}.${dashboardScope.value || 'default'}`)
 const visibleDashboardBlockIds = computed(() => {

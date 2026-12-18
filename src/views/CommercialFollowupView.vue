@@ -18,6 +18,8 @@
     <section v-show="!showUnplanned && !showQuotes" class="rounded-xl border bg-white p-5" aria-labelledby="team-heading">
       <div class="flex flex-wrap items-end justify-between gap-3"><h2 id="team-heading" class="text-lg font-bold">{{ manager ? 'Vue de l’équipe' : 'Mes résultats' }}</h2><div class="flex flex-wrap gap-3"><label class="text-sm">Du<input v-model="from" type="date" class="input mt-1" @change="loadSummary" /></label><label class="text-sm">Au<input v-model="to" type="date" class="input mt-1" @change="loadSummary" /></label></div></div>
       <p class="mt-3 text-sm text-slate-600">La période concerne le CA facturé TTC et les actions terminées selon leur date prévue. Les tâches ouvertes, prospects et devis en attente couvrent toutes les périodes.</p>
+      <SaytuInsights v-if="!loading && !error && !showUnplanned && !showQuotes" class="mt-4"
+        module="prospection" :items="salesInsights(summary)" scope="Synthèse avant filtre des tâches" @open="focusTasks" />
       <p v-if="loading" class="mt-4" role="status">Chargement...</p>
       <div class="mt-4 grid gap-4 xl:grid-cols-2">
         <article v-for="row in summary.items" :key="row.id" class="rounded-xl border border-slate-200 p-4">
@@ -70,6 +72,8 @@
   </div>
 </template>
 <script setup>
+import SaytuInsights from '@/components/SaytuInsights.vue'
+import { salesInsights } from '@/components/saytuInsights.mjs'
 import {computed,onMounted,ref} from 'vue'
 import { useRoute } from 'vue-router'
 import QuotesAwaitingReply from '@/components/QuotesAwaitingReply.vue'
@@ -99,6 +103,13 @@ const priorities={basse:'Basse',normale:'Normale',haute:'Haute',urgente:'Urgente
 let taskRequest=0,summaryRequest=0
 async function loadSummary(){const token=++summaryRequest;if(!from.value||!to.value||from.value>to.value){loading.value=false;error.value='Choisissez une période valide.';return}loading.value=true;try{const {data}=await api.get('/prospection/suivi-equipe',{params:{date_from:from.value,date_to:to.value}});if(token===summaryRequest)summary.value=data}catch(e){error.value=e.response?.data?.message||'Impossible de charger le suivi.'}finally{if(token===summaryRequest)loading.value=false}}
 async function loadTasks(page=1){const token=++taskRequest;taskLoading.value=true;try{const {data}=await api.get('/prospection/actions',{params:{page,per_page:15,worklist:1,commercial_id:commercial.value && commercial.value!=='unassigned'?commercial.value:undefined,unassigned:commercial.value==='unassigned'?1:undefined,pending:status.value==='pending'?1:undefined,overdue:status.value==='overdue'?1:undefined,statut:['pending','overdue'].includes(status.value)?undefined:status.value||undefined,priorite:priority.value||undefined,search:search.value||undefined}});if(token===taskRequest)tasks.value=data}catch(e){error.value=e.response?.data?.message||'Impossible de charger les tâches.'}finally{if(token===taskRequest)taskLoading.value=false}}
+function focusTasks(target) {
+  commercial.value = target === 'unassigned' ? 'unassigned' : ''
+  status.value = target === 'unassigned' ? 'pending' : target
+  priority.value = search.value = ''
+  loadTasks(1)
+  document.getElementById('tasks-heading')?.scrollIntoView({ behavior: 'smooth' })
+}
 function selectCommercial(id){commercial.value=String(id);status.value='pending';loadTasks(1);document.getElementById('tasks-heading')?.scrollIntoView({behavior:'smooth'})}
 function selectUnassigned(){commercial.value='unassigned';status.value='pending';loadTasks(1)}
 function late(t){return !['effectuee','annulee'].includes(t.statut)&&new Date(t.date_relance || t.date_action)<new Date()}

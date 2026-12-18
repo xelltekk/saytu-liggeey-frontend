@@ -49,6 +49,9 @@
       <button type="button" class="font-semibold underline" @click="clearCommercialScope">Tous les devis</button>
     </div>
 
+    <SaytuInsights v-if="insightsReady" module="devis" :items="quoteInsights(stats)"
+      scope="Statistiques des devis avant filtre de liste" @open="filterInsight" />
+
     <!-- Stats -->
     <div class="stat-grid grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6">
       <button type="button" @click="applyStatutFilter('')" class="text-left bg-white rounded-lg border p-3 transition hover:-translate-y-0.5 hover:border-xelltekk-300 hover:shadow-sm" :class="statCardClass('')">
@@ -544,6 +547,8 @@
 </template>
 
 <script setup>
+import SaytuInsights from '@/components/SaytuInsights.vue'
+import { quoteInsights } from '@/components/saytuInsights.mjs'
 import { usePageReactivation } from '@/composables/usePageReactivation'
 import FormattedDesignation from "@/components/FormattedDesignation.vue"
 import { requestConfirmation as appConfirm } from '@/composables/useConfirm'
@@ -800,10 +805,22 @@ async function loadDevis(page = 1) {
   }
 }
 
+const insightsReady = ref(false)
+let statsRequest = 0
+function filterInsight(target) {
+  filters.search = ''
+  if (['brouillon', 'refuse'].includes(target)) applyStatutFilter(target)
+  else applySuiviFilter(target)
+}
+
 async function loadStats() {
+  const token = ++statsRequest
+  insightsReady.value = false
   try {
     const { data } = await api.get('/devis/stats', { params: commercialScope.value })
+    if (token !== statsRequest) return
     Object.assign(stats, data)
+    insightsReady.value = true
   } catch (e) {}
 }
 

@@ -183,6 +183,8 @@
 
     <!-- TAB: Vue d'ensemble -->
     <div v-else-if="onglet === 'overview'" class="space-y-4">
+      <SaytuInsights v-if="insightsReady" module="stock" :items="stockInsights(stockSummary.kpis)"
+        scope="Vue d’ensemble du stock" @open="onglet = $event" />
       <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
         <div class="rounded-2xl border border-cyan-200 bg-cyan-50/80 p-4 shadow-sm">
           <p class="text-xs font-black uppercase tracking-[0.16em] text-cyan-700">Valeur stock</p>
@@ -984,6 +986,8 @@
 
     <!-- TAB: Réapprovisionnement intelligent -->
     <div v-else-if="onglet === 'reappro'" class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+      <SaytuInsights v-if="insightsReady" module="stock" :items="coverageInsights(reapproRows)"
+        scope="Suggestions de réapprovisionnement affichées" />
       <div class="border-b border-cyan-100 bg-cyan-50 px-4 py-3">
         <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
@@ -1295,6 +1299,8 @@
 </template>
 
 <script setup>
+import SaytuInsights from '@/components/SaytuInsights.vue'
+import { stockInsights, coverageInsights } from '@/components/saytuInsights.mjs'
 import { usePageReactivation } from '@/composables/usePageReactivation'
 import { requestConfirmation as appConfirm, requestPrompt as appPrompt } from '@/composables/useConfirm'
 import { ref, reactive, onMounted, onUnmounted, computed, h, watch } from 'vue'
@@ -1509,8 +1515,10 @@ function onSearchInput() {
   searchTimeout = setTimeout(() => reload(1), 350)
 }
 
+const insightsReady = ref(false)
 async function reload(page = 1) {
   const requestId = ++reloadRequestId
+  insightsReady.value = false
   const tab = onglet.value
   loading.value = true
   try {
@@ -1518,6 +1526,7 @@ async function reload(page = 1) {
       const { data } = await api.get('/stocks/summary')
       if (requestId !== reloadRequestId || tab !== onglet.value) return
       stockSummary.value = normalizeStockSummary(data)
+      insightsReady.value = true
       Object.assign(meta, { current_page: 1, last_page: 1, total: 0, from: 0, to: 0 })
     } else if (tab === 'valorisation') {
       const { data } = await api.get('/stocks/summary', { params: valuationFilterParams() })
@@ -1556,6 +1565,7 @@ async function reload(page = 1) {
       if (requestId !== reloadRequestId || tab !== onglet.value) return
       reapproRows.value = Array.isArray(data?.data) ? data.data : []
       reapproResume.value = normalizeReapproResume(data?.resume)
+      insightsReady.value = true
       Object.assign(meta, { current_page: 1, last_page: 1, total: reapproRows.value.length, from: reapproRows.value.length ? 1 : 0, to: reapproRows.value.length })
     } else if (tab === 'reservations') {
       const { data } = await api.get('/stocks/reservations', { params: { page, per_page: 25, search: filters.search || undefined, statut: filters.reservation_statut || undefined } })
