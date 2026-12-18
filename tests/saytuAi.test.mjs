@@ -21,3 +21,9 @@ test('les relances restent des brouillons à compléter', () => {
   assert.match(answer('Préparer une relance de devis', data).draft, /devis \[référence\]/)
   assert.match(answer('Rédige une relance de paiement', data).draft, /facture \[référence\]/)
 })
+
+test('les sujets Gemini utilisent seulement les codes prévus', () => {
+  assert.equal(answer('Préparer une relance de devis pour Alice', data).topic, 'devis')
+  assert.equal(answer('Brouillon de relance de paiement pour Bob', data).topic, 'paiement')
+  assert.equal(answer('Résumé', data).topic, undefined)
+})

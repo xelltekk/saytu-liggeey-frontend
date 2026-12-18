@@ -31,6 +31,31 @@
           <div v-if="draft" class="card">
             <label for="saytu-draft" class="font-semibold">Brouillon à relire</label>
             <textarea id="saytu-draft" v-model="draftText" :disabled="busy" rows="6" maxlength="1500" class="mt-2 w-full rounded-lg border p-2" />
+            <fieldset v-if="stats?.gemini" class="my-3 space-y-2 rounded-xl bg-indigo-50 p-3" :disabled="busy">
+              <legend class="font-semibold text-indigo-900">Créer une variante avec Gemini</legend>
+              <div class="grid grid-cols-2 gap-2">
+                <label>Ton
+                  <select v-model="tone" class="block w-full rounded-lg border bg-white p-1">
+                    <option value="courtois">Courtois</option>
+                    <option value="direct">Direct</option>
+                    <option value="chaleureux">Chaleureux</option>
+                  </select>
+                </label>
+                <label>Canal
+                  <select v-model="channel" class="block w-full rounded-lg border bg-white p-1">
+                    <option value="email">E-mail</option>
+                    <option value="whatsapp">WhatsApp</option>
+                  </select>
+                </label>
+              </div>
+              <p class="text-xs">Google reçoit uniquement le type de relance, le ton et le canal. Votre texte reste ici. Complétez [référence] avant envoi.</p>
+              <button class="chip bg-white" @click="generate">Générer une relance de {{ topic }}</button>
+              <div v-if="variant" class="space-y-2 rounded-lg bg-white p-2">
+                <p class="whitespace-pre-line">{{ variant }}</p>
+                <button class="chip" @click="adopt">Utiliser cette version</button>
+                <button class="chip" @click="variant = ''">Ignorer</button>
+              </div>
+            </fieldset>
             <p v-if="stats?.writing" class="mb-2 text-xs">Seul le texte de ce champ sera transmis à OpenAI pour reformulation. Retirez les informations confidentielles.</p>
             <div class="flex flex-wrap gap-2">
               <button class="chip" @click="copy">Copier</button>
@@ -38,7 +63,7 @@
               <button class="chip" :disabled="busy" @click="draft=false">Fermer</button>
             </div>
           </div>
-          <p v-if="busy">Reformulation en cours…</p>
+          <p v-if="busy">Rédaction en cours…</p>
           <p v-if="notice" role="status">{{ notice }}</p>
           <button v-if="!stats" class="chip" @click="refresh">{{ loading ? 'Actualisation…' : 'Réessayer' }}</button>
         </div>
@@ -68,6 +93,8 @@ import { answer } from './saytuAi.mjs'
 const props = defineProps({ home: Boolean })
 const panel = ref(), thread = ref(), stats = ref(null), history = ref([])
 const draft = ref(false), draftText = ref(''), input = ref(''), notice = ref('')
+const tone = ref('courtois'), channel = ref('email'), topic = ref('devis'), variant = ref('')
+watch([tone, channel], () => { variant.value = '' })
 const busy = ref(false), loading = ref(false)
 const endpoint = '/prospection/assistant'
 async function refresh() {
@@ -90,6 +117,7 @@ function show() {
 function clear() {
   history.value = []
   input.value = notice.value = draftText.value = ''
+  variant.value = ''
   draft.value = false
 }
 async function scrollDown() {
@@ -103,6 +131,8 @@ async function ask(q) {
   const result = answer(q, stats.value)
   if (result.draft) {
     if (draft.value && draftText.value && !window.confirm('Remplacer le brouillon en cours ?')) return
+    topic.value = result.topic
+    variant.value = ''
     draftText.value = result.draft
     draft.value = true
   }
@@ -116,6 +146,29 @@ async function copy() {
     notice.value = 'Brouillon copié.'
   } catch { notice.value = 'Sélectionnez le texte pour le copier manuellement.' }
   scrollDown()
+}
+function adopt() {
+  history.value = [...history.value.slice(-19), { q: 'Brouillon précédent', text: draftText.value }]
+  draftText.value = variant.value
+  variant.value = notice.value = ''
+}
+async function generate() {
+  if (!stats.value?.gemini || busy.value) return
+  busy.value = true
+  notice.value = ''
+  try {
+    const { data } = await api.post(endpoint + '/gemini', {
+      topic: topic.value, tone: tone.value, channel: channel.value,
+    })
+    variant.value = data.text
+  } catch (error) {
+    notice.value = error.response?.status === 429
+      ? 'Limite de rédaction atteinte. Vous pouvez utiliser votre brouillon local.'
+      : 'Gemini est indisponible. Votre brouillon reste disponible.'
+  } finally {
+    busy.value = false
+    scrollDown()
+  }
 }
 async function rewrite() {
   busy.value = true
