@@ -272,6 +272,11 @@
         <div
           class="app-surface min-w-0 bg-white rounded-2xl lg:rounded-3xl border border-slate-100 shadow-sm p-3 transition-colors sm:p-4 lg:p-6"
         >
+          <SaytuAssistant
+            v-if="menuItems.some(item => item.to === '/prospection') && ['admin', 'gerant', 'commercial'].includes(roleForAccess(auth.user))"
+            :key="moduleSessionIdentity(auth.user)"
+            :home="route.path === '/'"
+          />
           <router-view v-slot="{ Component, route: viewRoute }">
             <ModuleRouteCache :component="Component" :route="viewRoute" />
           </router-view>
@@ -339,6 +344,7 @@
 </template>
 
 <script setup>
+import SaytuAssistant from '@/components/SaytuAssistant.vue'
 import { computed, reactive, ref, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'

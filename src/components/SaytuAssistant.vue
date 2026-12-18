@@ -1,0 +1,153 @@
+<template>
+  <button v-if="home && stats" class="brief" @click="show">
+    <strong>✦ SAYTU AI</strong>
+    <span>En retard · {{ stats.late }}</span>
+    <span>Bloquées · {{ stats.blocked }}</span>
+    <span v-if="stats.quotes != null">Devis envoyés · {{ stats.quotes }}</span>
+    <strong class="ml-auto">Mes priorités →</strong>
+  </button>
+  <Teleport to="body">
+    <button class="launcher" aria-label="Ouvrir SAYTU AI" @click="show">✦ <span class="hidden sm:inline">SAYTU AI</span></button>
+    <dialog ref="panel" aria-labelledby="saytu-title" @click.self="panel.close()">
+      <section class="wrap">
+        <header class="flex items-center justify-between p-5">
+          <div><h2 id="saytu-title" class="text-lg font-bold">✦ SAYTU AI</h2>
+            <p class="text-xs">Assistant commercial · Lecture seule</p></div>
+          <button aria-label="Fermer" class="p-2 text-xl" @click="panel.close()">×</button>
+        </header>
+        <div ref="thread" class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
+          <div v-if="stats" class="card">
+            <strong>Vos priorités</strong>
+            <p class="my-2">{{ answer('priorités', stats).text }}</p>
+            <RouterLink v-if="stats.next" :to="'/prospection/actions/' + stats.next.id" @click="panel.close()">
+              Plus ancien retard · {{ stats.next.objet }} →
+            </RouterLink>
+            <RouterLink class="mt-2 block" to="/prospection/suivi" @click="panel.close()">Voir le suivi commercial →</RouterLink>
+          </div>
+          <div v-for="(item,i) in history" :key="i">
+            <div class="question">{{ item.q }}</div>
+            <div class="card">{{ item.text }}</div>
+          </div>
+          <div v-if="draft" class="card">
+            <label for="saytu-draft" class="font-semibold">Brouillon à relire</label>
+            <textarea id="saytu-draft" v-model="draftText" :disabled="busy" rows="6" maxlength="1500" class="mt-2 w-full rounded-lg border p-2" />
+            <p v-if="stats?.writing" class="mb-2 text-xs">Seul le texte de ce champ sera transmis à OpenAI pour reformulation. Retirez les informations confidentielles.</p>
+            <div class="flex flex-wrap gap-2">
+              <button class="chip" @click="copy">Copier</button>
+              <button v-if="stats?.writing" class="chip" :disabled="busy || !draftText.trim()" @click="rewrite">Reformuler avec OpenAI</button>
+              <button class="chip" :disabled="busy" @click="draft=false">Fermer</button>
+            </div>
+          </div>
+          <p v-if="busy">Reformulation en cours…</p>
+          <p v-if="notice" role="status">{{ notice }}</p>
+          <button v-if="!stats" class="chip" @click="refresh">{{ loading ? 'Actualisation…' : 'Réessayer' }}</button>
+        </div>
+        <footer class="space-y-3 border-t bg-white p-4">
+          <div class="flex flex-wrap gap-2">
+            <button v-for="q in ['Résumé','Mes prospects','Préparer une relance de devis','Brouillon de relance de paiement']" :key="q" class="chip" :disabled="busy || !stats" @click="ask(q)">{{ q }}</button>
+          </div>
+          <form class="flex gap-2" @submit.prevent="ask(input)">
+            <input v-model="input" aria-label="Question commerciale" maxlength="250" placeholder="Combien de tâches en retard ?" class="min-w-0 flex-1 rounded-xl border p-3">
+            <button class="send" :disabled="busy || !stats || !input.trim()" aria-label="Poser la question">↑</button>
+          </form>
+          <div class="flex justify-between text-xs text-slate-600">
+            <span>Questions traitées localement</span>
+            <button :disabled="busy" class="underline" @click="clear">Effacer la discussion</button>
+          </div>
+        </footer>
+      </section>
+    </dialog>
+  </Teleport>
+</template>
+
+<script setup>
+import { nextTick, ref, watch } from 'vue'
+import api from '@/services/api'
+import { answer } from './saytuAi.mjs'
+
+const props = defineProps({ home: Boolean })
+const panel = ref(), thread = ref(), stats = ref(null), history = ref([])
+const draft = ref(false), draftText = ref(''), input = ref(''), notice = ref('')
+const busy = ref(false), loading = ref(false)
+const endpoint = '/prospection/assistant'
+async function refresh() {
+  if (loading.value) return
+  loading.value = true
+  notice.value = ''
+  try {
+    stats.value = (await api.get(endpoint)).data
+  } catch {
+    stats.value = null
+    clear()
+    notice.value = 'Suivi indisponible. Vérifiez votre accès à la prospection.'
+  } finally { loading.value = false }
+}
+watch(() => props.home, home => { if (home) refresh() }, { immediate: true })
+function show() {
+  panel.value.showModal()
+  refresh()
+}
+function clear() {
+  history.value = []
+  input.value = notice.value = draftText.value = ''
+  draft.value = false
+}
+async function scrollDown() {
+  await nextTick()
+  if (thread.value) thread.value.scrollTop = thread.value.scrollHeight
+}
+async function ask(q) {
+  if (!q.trim() || busy.value || !stats.value || loading.value) return
+  await refresh()
+  if (!stats.value) return
+  const result = answer(q, stats.value)
+  if (result.draft) {
+    if (draft.value && draftText.value && !window.confirm('Remplacer le brouillon en cours ?')) return
+    draftText.value = result.draft
+    draft.value = true
+  }
+  history.value = [...history.value.slice(-19), { q, text: result.text || 'Modèle local prêt à personnaliser.' }]
+  input.value = ''
+  scrollDown()
+}
+async function copy() {
+  try {
+    await navigator.clipboard.writeText(draftText.value)
+    notice.value = 'Brouillon copié.'
+  } catch { notice.value = 'Sélectionnez le texte pour le copier manuellement.' }
+  scrollDown()
+}
+async function rewrite() {
+  busy.value = true
+  notice.value = ''
+  try {
+    const { data } = await api.post(endpoint + '/reformuler', { text: draftText.value })
+    history.value.push({ q: 'Version originale', text: draftText.value })
+    draftText.value = data.text
+  } catch (e) {
+    notice.value = e.response?.status === 429 ? 'Limite de reformulation atteinte.' : 'Reformulation indisponible. Votre texte est conservé.'
+  } finally {
+    busy.value = false
+    scrollDown()
+  }
+}
+</script>
+
+<style scoped>
+.brief,.launcher,header,.send{background:linear-gradient(110deg,#243b91,#6638bf);color:white}
+.brief,.launcher{display:flex;align-items:center;gap:.65rem;border-radius:1rem;font-size:.875rem;padding:.85rem 1.1rem}
+.brief{width:100%;flex-wrap:wrap;margin-bottom:1rem;gap:1rem}
+.launcher{position:fixed;right:1.25rem;bottom:calc(1.25rem + env(safe-area-inset-bottom));z-index:35;box-shadow:0 6px 22px #38248040;font-weight:700;border-radius:2rem}
+dialog{margin:0 0 0 auto;width:min(100%,420px);max-width:100%;height:100dvh;max-height:100dvh;padding:0;color:#172554;background:#f4f6fc;font-size:14px}
+dialog::backdrop{background:#10163455}
+.wrap{display:flex;flex-direction:column;height:100%}
+.card,.question{padding:1rem;border-radius:1rem;white-space:pre-line;overflow-wrap:anywhere;background:white;line-height:1.6}
+.question{background:#e5e6ff;margin:0 0 .6rem 2rem}
+.chip,a{color:#4537a5;font-weight:600}
+a{text-decoration:underline}
+.chip{border:1px solid #d4d4fa;border-radius:1rem;padding:.35rem .7rem;font-size:12px}
+.chip:hover{background:#eeedff}
+.send{border-radius:.9rem;width:44px;font-size:20px}
+button:disabled{opacity:.55}
+@media print{.brief,.launcher,dialog{display:none}}
+</style>
