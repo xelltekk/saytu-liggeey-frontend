@@ -732,6 +732,7 @@ const assistantAccess = computed(() => {
     if (paths.has('/factures')) allowed.push('factures')
   }
   if (!allowed.length) return []
+  if (paths.has('/')) allowed.push('dashboard')
   if (paths.has('/produits')) allowed.push('produits')
   if (role === 'commercial') allowed.push('salesOnly')
   if (allowed.includes('prospection') && (role === 'admin' || userHasPermission('prospection.create'))) allowed.push('createTask')

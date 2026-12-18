@@ -58,7 +58,7 @@
         </div>
       </section>
 
-      <div v-if="hasKpiCards" class="dashboard-block stat-grid grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4" v-bind="dashboardBlockAttrs('kpis')">
+      <div v-if="hasKpiCards" class="dashboard-block stat-grid grid grid-cols-1 sm:grid-cols-2" :class="isBusinessDashboard ? 'xl:grid-cols-3' : 'xl:grid-cols-4'" v-bind="dashboardBlockAttrs('kpis')">
         <DashboardBlockControls
           v-if="isCustomizingDashboard"
           block-id="kpis"
@@ -67,7 +67,9 @@
           :can-down="canMoveDashboardBlock('kpis', 'down')"
           @move="moveDashboardBlock"
         />
-        <KpiCard v-if="isBusinessDashboard && widget('revenue')" label="Chiffre d’affaires" :value="formatPrice(kpi.ca_mois)" suffix="FCFA" metric-icon="revenue" color="blue" :sub="`Ce mois · Année : ${formatPrice(kpi.ca_annee)} FCFA`" />
+        <KpiCard v-if="isBusinessDashboard && widget('revenue') && kpi.ca_mois != null" label="CA global TTC" :value="formatPrice(kpi.ca_mois)" suffix="FCFA" metric-icon="revenue" color="blue" :sub="`Ce mois · Année ${formatPrice(kpi.ca_annee)} FCFA`" />
+        <KpiCard v-if="isBusinessDashboard && widget('revenue') && kpi.ca_boutique_mois != null" label="CA boutique TTC" :value="formatPrice(kpi.ca_boutique_mois)" suffix="FCFA" metric-icon="revenue" color="blue" :sub="`Ce mois · Année ${formatPrice(kpi.ca_boutique_annee)} FCFA`" />
+        <KpiCard v-if="isBusinessDashboard && widget('revenue') && kpi.ca_facturation_mois != null" to="/factures?quick=ca_mois" label="CA facturation TTC" :value="formatPrice(kpi.ca_facturation_mois)" suffix="FCFA" metric-icon="revenue" color="blue" :sub="`Ce mois · Année ${formatPrice(kpi.ca_facturation_annee)} FCFA`" />
         <KpiCard v-if="isBusinessDashboard && widget('receipts')" to="/paiements" label="Encaissements" :value="formatPrice(kpi.paiements_mois)" suffix="FCFA" metric-icon="receipts" color="green" sub="Paiements enregistrés ce mois" />
         <KpiCard v-if="isBusinessDashboard && widget('revenue')" :to="{ path: '/factures', query: { quick: 'encours' } }" label="Reste à encaisser" :value="formatPrice(kpi.encours_total)" suffix="FCFA" metric-icon="outstanding" color="orange" sub="Facturation · Toutes périodes" />
         <KpiCard v-if="isBusinessDashboard && widget('revenue')" :to="{ path: '/factures', query: { quick: 'impayees' } }" label="Factures impayées" :value="kpi.factures_impayees || 0" metric-icon="unpaid" :color="kpi.factures_en_retard ? 'red' : 'blue'" :sub="`dont ${kpi.factures_en_retard || 0} en retard · Toutes périodes`" />
@@ -870,7 +872,7 @@ async function loadDashboard() {
 
     if (data.ca_mensuel) {
       const datasets = [{
-        label: 'CA total',
+        label: 'CA global',
         data: data.ca_mensuel.data,
         borderColor: '#2563eb',
         backgroundColor: 'rgba(37, 99, 235, 0.06)',
@@ -881,7 +883,7 @@ async function loadDashboard() {
         pointHoverRadius: 6,
       }]
 
-      if (Array.isArray(data.ca_mensuel.boutique)) {
+      if (Array.isArray(data.ca_mensuel.boutique) && data.ca_mensuel.boutique.length) {
         datasets.push({
           label: 'CA boutique',
           data: data.ca_mensuel.boutique,

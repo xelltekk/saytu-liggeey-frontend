@@ -14,7 +14,7 @@ export function dashboardInsights(k, scope) {
       amount(k.encours_total) + ' restent à encaisser, toutes échéances confondues. Classez les soldes par date prévue.',
       'Voir les encours', '/factures?quick=encours'))
     if (k.ca_mois != null) items.push(row('revue', 'Activité du mois',
-      'Chiffre d’affaires du mois · ' + amount(k.ca_mois) + '. Vérifiez les dernières factures avant de clôturer la période.'))
+      'CA global TTC du mois · ' + amount(k.ca_mois) + '. Vérifiez les dernières factures avant de clôturer la période.'))
   }
   if (scope === 'commercial' && k.devis_en_cours != null) items.push(row('portefeuille', 'Portefeuille',
     'Devis en cours · ' + k.devis_en_cours + '. Vérifiez la prochaine étape de chaque offre.', 'Voir les devis', '/devis'))

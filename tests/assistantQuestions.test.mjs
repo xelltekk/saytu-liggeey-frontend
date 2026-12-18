@@ -51,3 +51,29 @@ test('finance respects hidden balances and unsupported periods',async()=>{
   assert.match((await businessAnswer('CA du mois dernier',['factures'],()=>assert.fail())).text,/période/)
   assert.match((await businessAnswer('CA du mois',['factures'],async()=>({ca_mois:300}))).text,/300 FCFA/)
 })
+
+test('CA du tableau de bord, canaux et périodes', async () => {
+  const ask = q => businessAnswer(q,['factures','dashboard'],async (url,params)=>{
+    assert.equal(url,'/dashboard')
+    assert.deepEqual(params,{indicateurs:1})
+    return {kpi:{ca_mois:323150,ca_boutique_mois:65000,ca_facturation_mois:258150,ca_annee:640000,ca_boutique_annee:0,ca_facturation_annee:640000}}
+  })
+  const all = await ask('CA du mois')
+  assert.match(all.text,/global.*323\s150.*\n.*boutique.*65\s000.*\n.*facturation.*258\s150/)
+  assert.equal(all.actions.at(-1).to,'/factures?quick=ca_mois')
+  assert.match((await ask('Ventes en boutique cette année')).text,/^CA boutique TTC de l’année · 0 FCFA$/)
+  assert.match((await ask('CA facturation annuel')).text,/^CA facturation.*640\s000 FCFA$/)
+  assert.doesNotMatch((await ask('CA global')).text,/boutique|facturation/)
+})
+
+test('un montant masqué ne devient ni zéro ni le CA d’un autre canal', async () => {
+  const hidden = await businessAnswer('CA boutique',['factures','dashboard'],async()=>({kpi:{ca_mois:30,ca_boutique_mois:null}}))
+  assert.match(hidden.text,/indisponible/)
+  const own = await businessAnswer('CA du mois',['factures','dashboard','salesOnly'],async url=>{
+    assert.equal(url,'/factures/stats')
+    return {ca_mois:123}
+  })
+  assert.match(own.text,/^CA facturation TTC du mois · 123 FCFA$/)
+  const due = await businessAnswer('Reste à encaisser',['factures'],async url=>url.endsWith('stats')?{encours_total:456.8}:{total:2,data:[]})
+  assert.match(due.text,/457 FCFA/)
+})

@@ -14,7 +14,7 @@ export function intent(question) {
   if (/redig|ecris|ecrire|brouillon de relance|prepare.*(relance|message|rappel)/.test(q)) return 'draft'
   if (/stock|produit.*(command|achet|rupture)|rupture|reappro|que (dois.je )?commander|articles?.*commander/.test(q)) return 'stock'
   if (/devis|offres? (accep|envoy)/.test(q)) return 'devis'
-  if (/chiffre d.affaire|\bca\b|ventes? (du|ce) mois/.test(q)) return 'sales'
+  if (/chiffre d.affaire|\bca\b|ventes? (du mois|ce mois|en boutique|boutique|en caisse|cette annee|globales?)/.test(q)) return 'sales'
   if (/impay|facture|encaisser|creance|doivent de l.argent|recouvr/.test(q)) return 'invoices'
   if (/prospect|resume|bilan|priorite/.test(q) && !/relanc/.test(q)) return 'summary'
   if (/relanc|appeler|contacter|rappel|tache|action|bloqu|retard/.test(q)) return 'tasks'
@@ -93,20 +93,34 @@ export async function businessAnswer(question, access, get) {
     return {text:'Devis envoyés à relancer · '+s.a_relancer+more(s.a_relancer,docs.length)+'\nValidité dépassée ou échéance sous 7 jours · '+money(s.montant_a_relancer)+' TTC',
       rows:docs.map(d=>documentRow(d,'devis',access)),actions:[link('Toutes les relances','/devis?suivi=a_relancer')],guide:['devis','relances']}
   }
-  if (kind === 'sales' || kind === 'invoices') {
+  if (kind === 'sales') {
+    const year = /annee|annuel/.test(q)
+    const period = year ? 'annee' : 'mois'
+    const company = access.includes('dashboard') && !access.includes('salesOnly')
+    const stats = company ? (await get('/dashboard', { indicateurs:1 })).kpi : await get('/factures/stats', { source:'facturation' })
+    const channels = [
+      ['global', /global|total|ensemble/.test(q), company ? stats['ca_'+period] : null],
+      ['boutique', /boutique|caisse|comptoir/.test(q), company ? stats['ca_boutique_'+period] : null],
+      ['facturation', /factur/.test(q), stats[(company ? 'ca_facturation_' : 'ca_')+period]],
+    ]
+    const explicit = channels.some(([,requested]) => requested)
+    const visible = channels.filter(([,requested,n]) => (!explicit || requested) && n != null)
+    if (!visible.length) return {text:'Montant indisponible pour votre profil.'}
+    const actions = []
+    if (company) actions.push(link('Tableau de bord','/'))
+    if (visible.some(([label]) => label === 'facturation')) {
+      actions.push(link('Voir les factures',access.includes('salesOnly') ? '/factures' : '/factures?quick=ca_'+period))
+    }
+    return {text:visible.map(([label,,n]) => 'CA '+label+' TTC '+(year ? 'de l’année' : 'du mois')+' · '+money(Math.round(n))).join('\n'), actions}
+  }
+  if (kind === 'invoices') {
     const params = { source:'facturation' }
     const s = await get('/factures/stats', params)
-    if (kind === 'sales') {
-      const year = /annee|annuel/.test(q)
-      const n = year ? s.ca_annee : s.ca_mois
-      return {text:n == null ? 'Montant indisponible pour votre profil.' : 'CA facturé TTC '+(year ? 'de l’année' : 'du mois')+' · '+money(n),
-        actions:[link('Voir les factures',access.includes('salesOnly') ? '/factures' : '/factures?quick='+(year?'ca_annee':'ca_mois'))]}
-    }
     const late = /retard|echue|depasse/.test(q)
     const quick = late ? 'en_retard' : 'impayees'
     const list = await get('/factures',{...params,quick,per_page:5})
     const amount = late ? s.montant_retard : s.encours_total
-    return {text:(late?'Factures en retard':'Factures impayées')+' · '+list.total+more(list.total,list.data.length)+(amount==null?'':'\nReste à encaisser · '+money(amount)),
+    return {text:(late?'Factures en retard':'Factures impayées')+' · '+list.total+more(list.total,list.data.length)+(amount==null?'':'\nReste à encaisser · '+money(Math.round(amount))),
       rows:list.data.map(d=>documentRow(d,'paiement',access)),actions:[link('Voir la liste','/factures?quick='+quick)]}
   }
   if (kind === 'tasks') {
