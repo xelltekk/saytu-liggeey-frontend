@@ -181,11 +181,34 @@
     </section>
 
     <section id="marges" class="space-y-4">
-      <SectionHeader title="7. Contrôle prix / marges" subtitle="Produits à faible marge ou à surveiller." />
+      <SectionHeader title="7. Contrôle prix / marges" subtitle="Estimation sur factures standard au prix d’achat actuel du catalogue." />
+      <div v-if="sec('marges').options" class="flex flex-wrap gap-3">
+        <label>Période
+          <select v-model="period" class="input">
+            <option v-for="option in periodOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+          </select>
+        </label>
+        <label>Produit
+          <select v-model="marginProduct" class="input">
+            <option value="">Tous les produits</option>
+            <option v-for="product in sec('marges').options.produits" :key="product.id" :value="product.id">{{ product.reference }} · {{ product.libelle }}</option>
+          </select>
+        </label>
+        <label v-if="sec('marges').options.clients?.length || marginClient">Client
+          <select v-model="marginClient" class="input">
+            <option value="">Tous les clients</option>
+            <option v-for="client in sec('marges').options.clients" :key="client.id" :value="client.id">{{ client.nom }}</option>
+          </select>
+        </label>
+      </div>
+      <p v-if="sec('marges').summary?.lignes_sans_cout" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-900" role="status">
+        {{ sec('marges').summary.lignes_sans_cout }} ligne(s) sans coût exploitable, soit {{ formatAmount(sec('marges').summary.ca_sans_cout) }} HT exclus du calcul de marge.
+      </p>
       <article class="gerant-card overflow-hidden rounded-3xl border shadow-sm">
         <div class="grid gap-3 border-b border-cyan-100 bg-cyan-50/70 p-4 sm:grid-cols-3">
           <InfoLine label="CA HT" :value="formatAmount(sec('marges').summary?.ca_ht)" />
-          <InfoLine label="Marge" :value="formatAmount(sec('marges').summary?.marge)" />
+          <InfoLine label="CA HT avec coût" :value="formatAmount(sec('marges').summary?.ca_avec_cout)" />
+          <InfoLine label="Marge estimée" :value="formatAmount(sec('marges').summary?.marge)" />
           <InfoLine label="Marge %" :value="percent(sec('marges').summary?.marge_pct)" />
         </div>
         <div class="overflow-x-auto">
@@ -203,7 +226,10 @@
               <tr v-for="item in sec('marges').items || []" :key="`${item.reference}-${item.libelle}`">
                 <td class="px-4 py-3 font-bold text-slate-950">{{ item.reference }} · {{ item.libelle }}</td>
                 <td class="px-4 py-3">{{ formatAmount(item.ca_ht) }}</td>
-                <td class="px-4 py-3" :class="item.alert ? 'font-black text-red-600' : 'font-bold text-cyan-700'">{{ formatAmount(item.marge) }}</td>
+                <td class="px-4 py-3" :class="item.alert ? 'font-black text-red-600' : 'font-bold text-cyan-700'">
+                  {{ formatAmount(item.marge) }}
+                  <small v-if="item.lignes_sans_cout" class="block text-amber-800">{{ item.lignes_sans_cout }} ligne(s) sans coût</small>
+                </td>
                 <td class="px-4 py-3">{{ percent(item.marge_pct) }}</td>
                 <td class="px-4 py-3">{{ percent(item.remise_moyenne) }}</td>
               </tr>
@@ -318,6 +344,15 @@ const loading = ref(false)
 const error = ref('')
 const payload = ref(null)
 const period = ref('month')
+const periodOptions = [
+  { value: 'today', label: 'Aujourd’hui' },
+  { value: 'week', label: 'Cette semaine' },
+  { value: 'month', label: 'Ce mois' },
+  { value: 'year', label: 'Cette année' },
+]
+const marginProduct = ref('')
+const marginClient = ref('')
+const marginParams = () => ({ produit_id: marginProduct.value || undefined, client_id: marginClient.value || undefined })
 
 const sections = computed(() => payload.value?.sections || {})
 const generatedAt = computed(() => payload.value?.generated_at || null)
@@ -355,24 +390,27 @@ function sec(key) {
   return sections.value?.[key] || {}
 }
 
+let latestRequest = 0
 async function loadPilotage() {
+  const request = ++latestRequest
   loading.value = true
   error.value = ''
   try {
-    const { data } = await api.get('/gerant/pilotage', { params: { periode: period.value } })
-    payload.value = data
+    const { data } = await api.get('/gerant/pilotage', { params: { periode: period.value, ...marginParams() } })
+    if (request === latestRequest) payload.value = data
   } catch (e) {
+    if (request !== latestRequest) return
     error.value = e.response?.data?.message || 'Chargement du pilotage gérant impossible.'
     toast.error(error.value)
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 }
 
 async function downloadExport(format) {
   try {
     const { data } = await api.get('/gerant/pilotage/export', {
-      params: { format, periode: period.value },
+      params: { format, periode: period.value, ...marginParams() },
       responseType: 'blob',
     })
     const extension = format === 'pdf' ? 'pdf' : 'csv'
@@ -475,7 +513,15 @@ const SimpleTable = defineComponent({
   },
 })
 
-watch(period, loadPilotage)
+watch([marginProduct, marginClient], loadPilotage)
+watch(period, () => {
+  if (marginProduct.value || marginClient.value) {
+    marginProduct.value = ''
+    marginClient.value = ''
+  } else {
+    loadPilotage()
+  }
+})
 
 onMounted(loadPilotage)
 
