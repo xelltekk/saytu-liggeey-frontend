@@ -20,9 +20,9 @@ test('stock includes only the requested rows and estimated budget', async () => 
   const get = async (url,params) => {
     assert.equal(url,'/stocks/reapprovisionnement')
     assert.equal(params.periode_jours,90)
-    return {data:[{id:1,niveau:'rupture',quantite_recommandee:3,budget_estime:600},{niveau:'alerte',quantite_recommandee:1,budget_estime:10}]}
+    return {data:[{id:1,niveau:'rupture',quantite_recommandee:3,budget_estime:600},{niveau:'alerte',quantite_recommandee:0,budget_estime:10}]}
   }
-  const r=await businessAnswer('Mes ruptures',['stock'],get)
+  const r=await businessAnswer('Quels produits commander ?',['stock'],get)
   assert.equal(r.rows.length,1)
   assert.match(r.text,/600 FCFA/)
   assert.deepEqual(r.rows[0].actions,[])

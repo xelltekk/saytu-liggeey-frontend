@@ -12,7 +12,7 @@ export function intent(question) {
   if (/^(comment|pourquoi|explique|quelle strategie|quelles bonnes pratiques|aide.moi a comprendre)\b/.test(q)) return 'general'
   if (/^(supprim|modifi|annul|envoie|valid|paie|regle)/.test(q)) return 'unsupported'
   if (/redig|ecris|ecrire|brouillon de relance|prepare.*(relance|message|rappel)/.test(q)) return 'draft'
-  if (/stock|produit.*(command|achet|rupture)|rupture|reappro|que (dois.je )?commander|articles?.*commander/.test(q)) return 'stock'
+  if (/stock|produits?.*epuise|produit.*(command|achet|rupture)|rupture|reappro|que (dois.je )?commander|articles?.*commander/.test(q)) return 'stock'
   if (/devis|offres? (accep|envoy)/.test(q)) return 'devis'
   if (/chiffre d.affaire|\bca\b|ventes? (du mois|ce mois|en boutique|boutique|en caisse|cette annee|globales?)/.test(q)) return 'sales'
   if (/impay|facture|encaisser|creance|doivent de l.argent|recouvr/.test(q)) return 'invoices'
@@ -66,19 +66,33 @@ export async function businessAnswer(question, access, get) {
       const { kpis } = await get('/stocks/summary')
       return {text:kpis?.valeur_stock == null ? 'Valeur indisponible.' : 'Valeur du stock · '+money(kpis.valeur_stock), actions:[link('Voir la valorisation','/stock?tab=valorisation')]}
     }
+    if (/rupture|epuise|alerte|critique/.test(q)) {
+      const level = /rupture|epuise/.test(q) ? 'rupture' : /critique/.test(q) ? 'critique' : null
+      const {data,resume} = await get('/stocks/alerts',level ? {niveau:level} : {})
+      const label = level==='rupture' ? 'Références en rupture' : level ? 'Stocks critiques' : 'Alertes de stock'
+      const actions = [link('Voir les alertes','/stock?tab=alertes')]
+      if (!Array.isArray(data) || data.length!==resume?.[level || 'total'] || (level && data.some(p=>p.niveau!==level))) {
+        return {text:'Liste des alertes indisponible. Consultez le module Stock.',actions}
+      }
+      const rows = data.map(p=>({
+        title:p.libelle, detail:[p.reference,p.niveau_label,'Stock · '+p.stock_total+' '+p.unite,'Seuil · '+p.seuil_pilotage].join(' · '),
+        actions:access.includes('produits') ? [link('Fiche produit','/produits/'+p.id)] : [],
+      }))
+      return {text:label+' · '+rows.length+more(rows.length,5),rows:rows.slice(0,5),actions,
+        guide:['stock',level==='rupture'?'ruptures':'seuils']}
+    }
     const result = await get('/stocks/reapprovisionnement', { periode_jours:90 })
-    const onlyOut = /rupture|epuise/.test(q)
-    const rows = result.data.filter(p => onlyOut ? p.niveau === 'rupture' : Number(p.quantite_recommandee) > 0)
+    const rows = result.data.filter(p => Number(p.quantite_recommandee) > 0)
     const budget = rows.reduce((sum,p)=>sum+Number(p.budget_estime || 0),0)
     return {
-      text: (onlyOut ? 'Références en rupture' : 'Références à commander') + ' · ' + rows.length + more(rows.length,5) +
+      text: 'Références à commander' + ' · ' + rows.length + more(rows.length,5) +
         (rows.length ? '\nBudget estimé HT · '+money(budget)+'\nCalcul sur 90 jours de sorties. Vérifiez les livraisons en attente.' : ''),
       rows: rows.slice(0,5).map(p=>({
         title: p.libelle, detail: [p.reference,'Disponible · '+p.stock_disponible,'Suggestion · '+p.quantite_recommandee+' '+(p.unite||'')].filter(Boolean).join(' · '),
         actions: access.includes('produits') ? [link('Fiche produit','/produits/'+p.id)] : [],
       })),
       actions: [link('Réapprovisionnement','/stock?tab=reappro'),link('Voir les alertes','/stock?tab=alertes')],
-      guide:['stock',onlyOut ? 'ruptures' : 'couverture'],
+      guide:['stock','couverture'],
     }
   }
   if (kind === 'devis') {

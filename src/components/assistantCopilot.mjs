@@ -13,7 +13,7 @@ export async function briefing(access, get) {
   const sources = [
     ['prospection','/prospection/assistant',access.includes('prospection')],
     ['factures','/factures/stats',finance(access),{source:'facturation'}],
-    ['stock','/stocks/summary',access.includes('stock')],
+    ['stock','/stocks/alerts',access.includes('stock'),{niveau:'rupture'}],
     ['devis','/devis/stats',access.includes('devis')],
   ].filter(([, ,ok])=>ok)
   const results = await Promise.allSettled(sources.map(async ([,url,,params])=>get(url,params)))
@@ -31,10 +31,10 @@ export async function briefing(access, get) {
   const {factures,prospection,stock,devis} = data
   add(factures?.en_retard,'Factures en retard','Factures en retard',factures?.montant_retard)
   add(prospection?.late,'Actions en retard','Mes actions en retard')
-  add(stock?.kpis?.ruptures,'Ruptures de stock','Quels produits sont en rupture ?')
+  add(stock?.resume?.rupture,'Ruptures de stock','Quels produits sont en rupture ?')
   add(prospection?.blocked,'Actions bloquées','Actions bloquées')
   add(devis?.a_relancer,'Devis à relancer','Devis à relancer',devis?.montant_a_relancer)
-  add(stock?.kpis?.alertes,'Alertes de stock','Quels produits commander ?')
+  add(stock?.resume?.total,'Alertes de stock','Quelles sont les alertes de stock ?')
   const active = items.filter(item=>item.urgent)
   const advice = {
     'Factures en retard':'Vérifiez les derniers règlements avant de relancer.',
@@ -42,7 +42,7 @@ export async function briefing(access, get) {
     'Quels produits sont en rupture ?':'Vérifiez les arrivages avant de commander.',
     'Actions bloquées':'Identifiez les actions qui attendent une décision.',
     'Devis à relancer':'Commencez par les devis proches de leur échéance.',
-    'Quels produits commander ?':'Comparez les stocks disponibles et les sorties récentes.',
+    'Quelles sont les alertes de stock ?':'Comparez les stocks disponibles et les sorties récentes.',
   }
   const text = active.length ? advice[active[0].question] : items.length ? 'Aucune alerte sur les indicateurs disponibles.' : 'Aucun indicateur disponible.'
   return {stats:prospection, items:active.length ? active : items, text,
@@ -52,11 +52,16 @@ export async function briefing(access, get) {
 
 export function prompts(access, context) {
   const extra = []
-  if (context?.kind === 'sales' && company(access)) extra.push(context.year || context.previous ? 'Et ce mois ?' : 'Et cette année ?', 'Et en boutique ?', 'Et le mois dernier ?')
+  if (context?.kind === 'sales' && company(access)) {
+    if (context.channel!=='boutique') extra.push('Et en boutique ?')
+    if (context.channel!=='facturation') extra.push('Et la facturation ?')
+    if (context.channel && context.channel!=='global') extra.push('Et au global ?')
+    extra.push(context.year || context.previous ? 'Et ce mois ?' : 'Et cette année ?', 'Et le mois dernier ?')
+  }
   if (context?.kind === 'client') extra.push(context.clients.length>1 ? 'Combien me doit le premier ?' : 'Combien me doit-il ?', 'Et le deuxième ?')
   if (context?.kind === 'balance') extra.push('Ses factures en retard ?', 'Prépare-lui une relance')
   if (context?.kind === 'invoices') extra.push('Et celles en retard ?')
-  if (context?.kind === 'stock') extra.push('Et les ruptures ?')
+  if (context?.kind === 'stock') extra.push('Et les ruptures ?', 'Et les stocks critiques ?', 'Toutes les alertes ?')
   if (context?.kind === 'devis') extra.push('Et les devis acceptés ?')
   if (ranking(access)) extra.push('Mon meilleur client ?')
   if (company(access)) extra.push('Compare mon CA au mois dernier')
@@ -77,7 +82,7 @@ async function compare(q,access,get,previousOnly) {
   if (previousOnly) return {text:'CA '+channel+' TTC · '+labels[i-1]+' · '+money(previous),
     context:{kind:'sales',channel,previous:true},actions:[{label:'Tableau de bord',to:'/'}]}
   return {text:'CA '+channel+' TTC\n'+labels[i]+' à ce jour · '+money(now)+'\n'+labels[i-1]+' complet · '+money(previous)+'\nÉcart · '+(delta>0?'+':'')+money(delta)+change,
-    context:{kind:'sales',channel,year:false}, actions:[{label:'Tableau de bord',to:'/'}]}
+    context:{kind:'sales',channel,comparison:true}, actions:[{label:'Tableau de bord',to:'/'}]}
 }
 
 async function topClients(q,access,get,position) {
@@ -107,6 +112,21 @@ async function balance(client,access,get,late=false) {
     context:{kind:'balance',clients:[client],late}}
 }
 
+// Une précision de canal conserve la comparaison. Une période explicite la remplace.
+function salesFollowUp(q,context) {
+  const short = q.replace(/^(?:et |aussi |idem |pareil |meme chose |la meme chose |fais pareil |qu.en est.il )+/,'')
+  const channel = /\b(boutique|caisse|comptoir|facturation|global|total)\b/.exec(short)?.[1]
+  const period = /\b(mois|annee|annuel|trimestre|semaine|hier|20\d\d)\b/.test(short)
+  const compare = /compar|evolu|variation|ecart|progress|pourcentage|en %/.test(short)
+  if (!channel && !period && !compare) return q
+  // Ne pas convertir une nouvelle question métier en demande de CA.
+  const rest = short.replace(/\b(pour|sur|en|au|aux|du|de|la|le|les|l|a|un|une|mon|notre|cote|niveau|boutique|caisse|comptoir|facturation|global|total|ca|chiffre|d|affaires|ce|cette|mois|annee|annuel|cours|dernier|derniere|precedent|precedente|actuel|actuelle|comparaison|compare|evolution|variation|ecart|progression|pourcentage|quel|quelle|est|avec|trimestre|semaine|hier|20\d\d)\b/g,'').replace(/[\s'’%,:-]/g,'')
+  if (rest || (/^(mon |notre )?(ca\b|chiffre d.affaires)/.test(q))) return q
+  const mode = compare || (!period && context.comparison) ? 'compare ' : ''
+  const implied = !period && !compare ? (context.year ? ' annuel' : context.previous ? ' mois dernier' : '') : ''
+  return mode+'ca '+short+' '+(channel ? '' : context.channel || '')+implied
+}
+
 export async function respond(question,access,get,context) {
   let q = clean(question)
   const kind = intent(q)
@@ -130,14 +150,15 @@ export async function respond(question,access,get,context) {
     return result
   }
   if (/meilleurs? clients?|top\s*\d* clients?|classement.*clients?/.test(q) || (position && context?.clients)) return topClients(q,access,get,position)
-  if (context?.kind==='sales' && /^(et |pour |en |la |ce |cette |le )/.test(q) && (['sales','unknown'].includes(kind) || /facturation/.test(q)) && /annee|annuel|mois|boutique|caisse|facturation|global/.test(q)) {
-    const impliedPeriod = context.year ? ' annuel' : context.previous ? ' mois dernier' : ''
-    q = 'ca '+q+(/boutique|caisse|global|facturation|total/.test(q)?'':' '+context.channel)+(!/annee|annuel|mois/.test(q)?impliedPeriod:'')
-  }
-  if (context?.kind==='invoices' && /^(et )?(celles |les )?en retard$/.test(q)) q='factures en retard'
+  if (context?.kind==='sales') q=salesFollowUp(q,context)
+  if (context?.kind==='stock' && /^(et )?(toutes |seulement |uniquement )?(les )?(alertes|critiques|ruptures|epuises)$/.test(q)) q='stock '+q
+  if (context?.kind==='devis' && /^(et )?(ceux |les )?(acceptes|envoyes|en attente|brouillons|a relancer|a facturer)$/.test(q)) q='devis '+q
+  if (context?.kind==='invoices' && /^(et )?(seulement |uniquement )?(celles |les )?(en retard|echues|impayees)$/.test(q)) q='factures '+q
+  if (context?.kind==='tasks' && /^(et )?(celles |les )?(en retard|bloquees|aujourd.hui)$/.test(q)) q='actions '+q
   const comparison = /compar|evolu|progress|variation|ecart|augmente|baisse/.test(q)
+  if (intent(q)==='sales' && /annee (derniere|precedente)|semaine|trimestre|hier|20\d\d/.test(q)) return {...periodHint,context}
   if (intent(q)==='sales' && (comparison || /mois (dernier|precedent)/.test(q))) {
-    if (/annee|annuel|semaine|trimestre|20\d\d|hier/.test(q)) return periodHint
+    if (/annee|annuel/.test(q)) return {...periodHint,context}
     return compare(q,access,get,!comparison)
   }
   const result = await businessAnswer(q,access,get)
@@ -146,6 +167,6 @@ export async function respond(question,access,get,context) {
   if (topic==='sales') {
     const channel = /boutique|caisse|comptoir/.test(q)?'boutique':/factur/.test(q)?'facturation':/global|total/.test(q)?'global':''
     result.context={kind:topic,channel,year:/annee|annuel/.test(q)}
-  } else if (['invoices','stock','devis'].includes(topic)) result.context={kind:topic}
+  } else if (['invoices','stock','devis','tasks'].includes(topic)) result.context={kind:topic}
   return result
 }
