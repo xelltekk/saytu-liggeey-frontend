@@ -1,32 +1,36 @@
 <template>
-  <button v-if="home && stats" class="brief" @click="show">
-    <strong>✦ SAYTU AI</strong>
-    <span>En retard · {{ stats.late }}</span>
-    <span>Bloquées · {{ stats.blocked }}</span>
-    <span v-if="stats.quotes != null">Devis envoyés · {{ stats.quotes }}</span>
-    <strong class="ml-auto">Mes priorités →</strong>
+  <button v-if="home && brief" class="brief" @click="showBrief">
+    <strong>✦ SAYTU AI 2.0</strong>
+    <span>{{ displayName }} · {{ brief.items[0]?.urgent ? brief.items[0].title : brief.text }}</span>
+    <strong class="ml-auto">Mon briefing →</strong>
   </button>
   <Teleport to="body">
     <button class="launcher" aria-label="Ouvrir SAYTU AI" @click="show">✦ <span class="hidden sm:inline">SAYTU AI</span></button>
     <dialog ref="panel" aria-labelledby="saytu-title" @click.self="panel.close()">
       <section class="wrap">
         <header class="flex items-center justify-between p-5">
-          <div><h2 id="saytu-title" class="text-lg font-bold">✦ SAYTU AI</h2>
-            <p class="text-xs">Questions et actions · {{ displayName }}</p></div>
+          <div><h2 id="saytu-title" class="text-lg font-bold">✦ SAYTU AI 2.0</h2>
+            <p class="text-xs">Mémoire de cet onglet · {{ displayName }}</p></div>
           <button aria-label="Fermer" class="p-2 text-xl" @click="panel.close()">×</button>
         </header>
         <div ref="thread" class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
           <div v-if="!history.length && !review" class="card">
             <strong>Bonjour {{ displayName }}</strong>
-            <p class="mt-1">Posez une question sur vos données ou demandez un conseil général à Gemini.</p>
+            <p class="mt-1">Posez une question puis précisez votre demande. La discussion est effacée au rechargement ou à la déconnexion.</p>
           </div>
-          <div v-if="stats && !history.length && !review" class="card">
-            <strong>Vos priorités</strong>
-            <p class="my-2">{{ answer('priorités', stats).text }}</p>
-            <RouterLink v-if="stats.next" :to="'/prospection/actions/' + stats.next.id" @click="panel.close()">
+          <div v-if="brief && (!history.length || briefingOpen) && !review" class="card" data-brief>
+            <div class="flex items-center justify-between">
+              <strong>Mon briefing · {{ brief.time }}</strong>
+              <button class="chip" :disabled="loading || busy" @click="refresh">Actualiser</button>
+            </div>
+            <p class="my-2 text-sm">{{ brief.text }}</p>
+            <button v-for="item in brief.items" :key="item.question" class="priority" :disabled="busy" @click="ask(item.question)">
+              <span>{{ item.title }}</span><span aria-hidden="true">→</span>
+            </button>
+            <p v-if="brief.warning" class="mt-2 text-xs text-amber-800">{{ brief.warning }}</p>
+            <RouterLink v-if="stats?.next" class="mt-2 block" :to="'/prospection/actions/' + stats.next.id" @click="panel.close()">
               Plus ancien retard · {{ stats.next.objet }} →
             </RouterLink>
-            <RouterLink class="mt-2 block" to="/prospection/suivi" @click="panel.close()">Voir le suivi commercial →</RouterLink>
           </div>
           <div v-for="(item,i) in history" :key="i" data-answer>
             <div class="question">{{ item.q }}</div>
@@ -119,13 +123,14 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/services/api'
 import { answer } from './saytuAi.mjs'
-import { businessAnswer, suggestions } from './assistantQuestions.mjs'
+import { briefing, prompts, respond } from './assistantCopilot.mjs'
 
 const props = defineProps({ home: Boolean, access: { type: Array, required: true }, name: String })
 const router = useRouter()
 const review = ref(false), general = ref(''), reference = ref('')
-const questions = computed(() => suggestions(props.access))
-const canFollow = computed(() => props.access.includes('prospection'))
+const context = ref(null), brief = ref(null), briefingOpen = ref(false)
+const questions = computed(() => prompts(props.access,context.value))
+const get = async (url,params) => (await api.get(url,{params})).data
 const displayName = computed(() => props.name?.trim().split(' ')[0] || '')
 const panel = ref(), thread = ref(), stats = ref(null), history = ref([])
 const draft = ref(false), draftText = ref(''), input = ref(''), notice = ref('')
@@ -134,20 +139,28 @@ watch([tone, channel], () => { variant.value = '' })
 const busy = ref(false), loading = ref(false)
 const endpoint = '/prospection/assistant'
 async function refresh() {
-  if (!canFollow.value || loading.value) return
+  if (loading.value) return
   loading.value = true
   try {
-    stats.value = (await api.get(endpoint)).data
-  } catch { stats.value = null }
+    brief.value = await briefing(props.access,get)
+    stats.value = brief.value.stats
+  } catch { stats.value = brief.value = null }
   finally { loading.value = false }
 }
 watch(() => props.home, home => { if (home) refresh() }, { immediate: true })
+function showBrief() {
+  show()
+  briefingOpen.value = true
+  focusSection('[data-brief]')
+}
 function show() {
+  briefingOpen.value = false
   panel.value.showModal()
   refresh()
   scrollDown()
 }
 function clear() {
+  context.value = null
   history.value = []
   general.value = reference.value = input.value = notice.value = draftText.value = variant.value = ''
   draft.value = review.value = false
@@ -162,6 +175,8 @@ async function focusSection(selector) {
   items?.[items.length - 1]?.scrollIntoView({ block: 'start' })
 }
 function append(entry) {
+  context.value = entry.context || null
+  briefingOpen.value = false
   history.value = [...history.value.slice(-19), entry]
   focusSection(entry.draft ? '[data-draft]' : '[data-answer]')
 }
@@ -191,7 +206,7 @@ function failure(e) {
   const status = e.response?.status
   if (status === 403 || status === 401) {
     clear()
-    stats.value = null
+    stats.value = brief.value = null
     notice.value = 'Accès indisponible. Vérifiez vos droits.'
   } else if (status === 422) notice.value = 'Vérifiez le texte et retirez les coordonnées, liens et numéros.'
   else if (status === 429) notice.value = 'Limite atteinte. Les questions locales restent disponibles.'
@@ -202,9 +217,14 @@ async function ask(q) {
   busy.value = true
   notice.value = ''
   try {
-    const result = await businessAnswer(q.trim(), props.access, async (url,params) => (await api.get(url,{params})).data)
+    const result = await respond(q.trim(), props.access, get, context.value)
+    if (result.brief) {
+      brief.value = result.brief
+      stats.value = result.brief.stats
+      delete result.brief
+    }
     if (result.review) return reviewQuestion(q)
-    if (result.draft && !openDraft(result.topic)) return
+    if (result.draft && !openDraft(result.topic,result.reference)) return
     append({ q, ...result, text:result.text || 'Brouillon prêt à personnaliser.' })
     input.value = ''
   } catch (e) { failure(e); scrollDown() }
@@ -284,6 +304,8 @@ async function rewrite() {
 .brief,.launcher,header,.send{background:linear-gradient(110deg,#243b91,#6638bf);color:white}
 .brief,.launcher{display:flex;align-items:center;gap:.65rem;border-radius:1rem;font-size:.875rem;padding:.85rem 1.1rem}
 .brief{width:100%;flex-wrap:wrap;margin-bottom:1rem;gap:1rem}
+.priority{display:flex;justify-content:space-between;gap:.5rem;width:100%;text-align:left;padding:.6rem .7rem;margin-top:.4rem;border-radius:.7rem;background:#f1f5ff;color:#35368a;font-weight:600;font-size:13px}
+.priority:hover{background:#e6eaff}
 .launcher{position:fixed;right:1.25rem;bottom:calc(1.25rem + env(safe-area-inset-bottom));z-index:35;box-shadow:0 6px 22px #38248040;font-weight:700;border-radius:2rem}
 dialog{margin:0 0 0 auto;width:min(100%,470px);max-width:100%;height:100dvh;max-height:100dvh;padding:0;color:#172554;background:#f4f6fc;font-size:14px}
 dialog::backdrop{background:#10163455}

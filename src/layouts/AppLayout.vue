@@ -274,7 +274,7 @@
         >
           <SaytuAssistant
             v-if="assistantAccess.length"
-            :key="[moduleSessionIdentity(auth.user), modules.revision, assistantAccess.join(',')].join(':')"
+            :key="[moduleSessionIdentity(auth.user), roleForAccess(auth.user), modules.revision, assistantAccess.join(',')].join(':')"
             :home="route.path === '/'"
             :access="assistantAccess"
             :name="auth.user?.name"
@@ -733,6 +733,7 @@ const assistantAccess = computed(() => {
   }
   if (!allowed.length) return []
   if (paths.has('/')) allowed.push('dashboard')
+  if (paths.has('/clients')) allowed.push('clients')
   if (paths.has('/produits')) allowed.push('produits')
   if (role === 'commercial') allowed.push('salesOnly')
   if (allowed.includes('prospection') && (role === 'admin' || userHasPermission('prospection.create'))) allowed.push('createTask')
