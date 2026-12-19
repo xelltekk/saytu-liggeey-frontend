@@ -223,7 +223,7 @@
               </tr>
             </thead>
             <tbody class="divide-y divide-cyan-100 bg-white/70">
-              <tr v-for="item in sec('marges').items || []" :key="`${item.reference}-${item.libelle}`">
+              <tr v-for="item in loading || error ? [] : (sec('marges').items || [])" :key="`${item.reference}-${item.libelle}`">
                 <td class="px-4 py-3 font-bold text-slate-950">{{ item.reference }} · {{ item.libelle }}</td>
                 <td class="px-4 py-3">{{ formatAmount(item.ca_ht) }}</td>
                 <td class="px-4 py-3" :class="item.alert ? 'font-black text-red-600' : 'font-bold text-cyan-700'">
@@ -233,8 +233,8 @@
                 <td class="px-4 py-3">{{ percent(item.marge_pct) }}</td>
                 <td class="px-4 py-3">{{ percent(item.remise_moyenne) }}</td>
               </tr>
-              <tr v-if="!(sec('marges').items || []).length">
-                <td colspan="5" class="px-4 py-8 text-center text-sm font-semibold text-slate-500">Aucune ligne de marge sur la période.</td>
+              <tr v-if="loading || error || sec('marges').available === false || !sec('marges').summary || !(sec('marges').items || []).length">
+                <td colspan="5" class="px-4 py-8 text-center text-sm font-semibold text-slate-500">{{ loading ? 'Chargement des marges…' : error || sec('marges').message || (sec('marges').summary ? 'Aucune ligne de marge pour ces filtres.' : 'Rapport de marges indisponible.') }}</td>
               </tr>
             </tbody>
           </table>
