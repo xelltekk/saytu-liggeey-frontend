@@ -242,6 +242,41 @@
       </article>
     </section>
 
+    <section v-if="sec('segments_clients').items || sec('segments_clients').available === false" id="segments_clients" class="space-y-4">
+      <SectionHeader title="Segments clients" subtitle="CA et marge sur la période sélectionnée. Impayés TTC à date, toutes périodes." />
+      <p v-if="sec('segments_clients').available === false" role="status">{{ sec('segments_clients').message }}</p>
+      <template v-else>
+        <p class="text-sm text-slate-600">Nouveaux : premier achat dans les 90 derniers jours. Réguliers : premier achat plus ancien et achat récent. Inactifs : aucun achat récent. Seuls les clients ayant déjà acheté sont comptés.</p>
+        <p v-if="!sec('segments_clients').marges_disponibles" class="text-sm text-slate-600">La marge est indisponible sans accès aux coûts des produits.</p>
+        <div class="gerant-card overflow-x-auto rounded-3xl border shadow-sm" :aria-busy="loading">
+          <table class="w-full text-sm">
+            <thead><tr class="text-left">
+              <th scope="col" class="p-4">Segment</th>
+              <th scope="col" class="p-4">Clients</th>
+              <th scope="col" class="p-4">CA HT</th>
+              <th scope="col" class="p-4">Marge estimée</th>
+              <th scope="col" class="p-4">Impayés TTC</th>
+            </tr></thead>
+            <tbody>
+              <tr v-if="loading"><td colspan="5" class="p-4" role="status">Chargement des segments…</td></tr>
+              <tr v-for="segment in loading ? [] : sec('segments_clients').items" :key="segment.key" class="border-t">
+                <th scope="row" class="p-4 text-left">{{ segment.label }}</th>
+                <td class="p-4">{{ formatNumber(segment.clients) }}</td>
+                <td class="p-4">{{ formatAmount(segment.ca_ht) }}</td>
+                <td class="p-4">
+                  {{ formatAmount(segment.marge) }}
+                  <small v-if="segment.lignes_sans_cout" class="block text-amber-800">
+                    {{ segment.lignes_sans_cout }} ligne(s) sans coût · {{ formatAmount(segment.ca_sans_cout) }} HT exclus
+                  </small>
+                </td>
+                <td class="p-4">{{ formatAmount(segment.impayes) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+    </section>
+
     <section id="journal" class="space-y-4">
       <SectionHeader title="8. Journal de contrôle gérant" subtitle="Dernières actions métier importantes." />
       <article class="gerant-card rounded-3xl border p-4 shadow-sm">
@@ -366,6 +401,7 @@ const quickNav = [
   { key: 'alertes', index: '05', label: 'Alertes' },
   { key: 'tresorerie', index: '06', label: 'Trésorerie' },
   { key: 'marges', index: '07', label: 'Marges' },
+  { key: 'segments_clients', label: 'Segments clients' },
   { key: 'journal', index: '08', label: 'Journal' },
   { key: 'objectifs', index: '09', label: 'Objectifs' },
   { key: 'proprietaire', index: '10', label: 'Propriétaire' },
