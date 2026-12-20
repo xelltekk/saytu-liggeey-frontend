@@ -4,6 +4,13 @@
     <span>{{ displayName }} · {{ brief.items[0]?.urgent ? brief.items[0].title : brief.text }}</span>
     <strong class="ml-auto">Mon briefing →</strong>
   </button>
+  <section v-if="home && headline" class="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-950" aria-label="Veille SAYTU AI">
+    <div class="mr-auto">
+      <p class="text-xs font-bold uppercase tracking-wide text-teal-700">Veille automatique · SAYTU AI</p>
+      <p role="status" class="font-semibold">{{ headline }}</p>
+    </div>
+    <button v-for="q in shortcuts" :key="q" class="chip bg-white" :disabled="busy" @click="openWatch(q)">{{ q }}</button>
+  </section>
   <Teleport to="body">
     <button class="launcher" aria-label="Ouvrir SAYTU AI" @click="show">✦ <span class="hidden sm:inline">SAYTU AI</span></button>
     <dialog ref="panel" aria-labelledby="saytu-title" @click.self="panel.close()">
@@ -146,6 +153,7 @@ import { answer } from './saytuAi.mjs'
 import AssistantAction from './AssistantAction.vue'
 import { useAssistantTransfer } from './assistantTransfer'
 import { labels, canPrepare, parseAction } from './assistantActions.mjs'
+import { watchPrompts, summary } from './assistantWatch.mjs'
 import { forecastPrompts } from './assistantForecast.mjs'
 import { briefing, prompts, respond } from './assistantCopilot.mjs'
 
@@ -196,9 +204,39 @@ async function applyAction(kind,payload) {
 }
 const review = ref(false), general = ref(''), reference = ref('')
 const context = ref(null), brief = ref(null), briefingOpen = ref(false)
-const analyses = computed(()=>forecastPrompts(props.access))
-const questions = computed(() => prompts(props.access,context.value))
 const get = async (url,params) => (await api.get(url,{params})).data
+const monitoring = computed(()=>watchPrompts(props.access))
+const shortcuts = computed(()=>monitoring.value.filter(q=>q==='Mes alertes'||q.startsWith('Rapport')))
+const analyses = computed(()=>[...forecastPrompts(props.access), ...monitoring.value])
+const headline = ref('')
+watch(()=>props.home, (home,_,cleanup)=>{
+  if (!home || !monitoring.value.length) return
+  let active=true, pending=false
+  async function update() {
+    if (pending || document.hidden) return
+    pending=true
+    try {
+      const data=await get('/dashboard',{veille:'alertes'})
+      if (active) headline.value=data?.date ? summary(data,props.access) : ''
+    } catch {
+      if (active) headline.value='Veille indisponible · Réessayez depuis Mes alertes'
+    } finally { pending=false }
+  }
+  const timer=setInterval(update, 15*60*1000)
+  document.addEventListener('visibilitychange',update)
+  cleanup(()=>{
+    active=false
+    headline.value=''
+    clearInterval(timer)
+    document.removeEventListener('visibilitychange',update)
+  })
+  update()
+}, {immediate:true})
+function openWatch(q) {
+  show()
+  if (!action.value && !review.value) ask(q)
+}
+const questions = computed(() => prompts(props.access,context.value))
 const displayName = computed(() => props.name?.trim().split(' ')[0] || '')
 const panel = ref(), thread = ref(), stats = ref(null), history = ref([])
 const draft = ref(false), draftText = ref(''), input = ref(''), notice = ref('')

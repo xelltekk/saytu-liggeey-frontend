@@ -1,3 +1,4 @@
+import { watchAnswer } from './assistantWatch.mjs'
 import { forecastAnswer } from './assistantForecast.mjs'
 import { businessAnswer, intent, suggestions } from './assistantQuestions.mjs'
 
@@ -131,6 +132,8 @@ function salesFollowUp(q,context) {
 
 export async function respond(question,access,get,context) {
   let q = clean(question)
+  const signal = await watchAnswer(q,access,get)
+  if (signal) return signal
   const kind = intent(q)
   if (/^comment (a )?evolue (mon |le |notre )?(ca\b|chiffre d.affaires)/.test(q)) q=q.slice(8)
   else if (kind==='unsupported' || kind==='general') return businessAnswer(question,access,get)

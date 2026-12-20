@@ -737,6 +737,7 @@ const assistantAccess = computed(() => {
   if (paths.has('/')) allowed.push('dashboard')
   if (paths.has('/clients')) allowed.push('clients')
   if (paths.has('/produits')) allowed.push('produits')
+  if (['admin','gerant'].includes(role) && paths.has('/pilotage') && paths.has('/produits')) allowed.push('marginWatch')
   if (role === 'commercial') allowed.push('salesOnly')
   if (allowed.includes('clients') && (role === 'admin' || userHasPermission('clients.create'))) allowed.push('createClient')
   if (allowed.includes('devis') && allowed.includes('clients') && (role === 'admin' || userHasPermission('devis.create'))) allowed.push('createQuote')
