@@ -1,3 +1,4 @@
+import { forecastAnswer } from './assistantForecast.mjs'
 import { businessAnswer, intent, suggestions } from './assistantQuestions.mjs'
 
 const clean = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/[?!.]+$/,'').trim()
@@ -52,6 +53,7 @@ export async function briefing(access, get) {
 
 export function prompts(access, context) {
   const extra = []
+  if (context?.kind==='forecast') extra.push('Et à 30 jours ?', 'Et à 60 jours ?', 'Et à 90 jours ?')
   if (context?.kind === 'sales' && company(access)) {
     if (context.channel!=='boutique') extra.push('Et en boutique ?')
     if (context.channel!=='facturation') extra.push('Et la facturation ?')
@@ -132,6 +134,8 @@ export async function respond(question,access,get,context) {
   const kind = intent(q)
   if (/^comment (a )?evolue (mon |le |notre )?(ca\b|chiffre d.affaires)/.test(q)) q=q.slice(8)
   else if (kind==='unsupported' || kind==='general') return businessAnswer(question,access,get)
+  const forecast = await forecastAnswer(q,access,get,context)
+  if (forecast) return forecast
   if (isBrief(q)) {
     const b = await briefing(access,get)
     return {text:[b.text,...b.items.map(i=>i.title),b.warning].filter(Boolean).join('\n'),brief:b}

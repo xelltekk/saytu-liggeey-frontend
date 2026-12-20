@@ -732,6 +732,7 @@ const assistantAccess = computed(() => {
     if (paths.has('/devis')) allowed.push('devis')
     if (paths.has('/factures')) allowed.push('factures')
   }
+  if (['admin','gerant','comptable'].includes(role) && paths.has('/') && paths.has('/tresorerie-comptes') && paths.has('/compta/plan')) allowed.push('cashForecast')
   if (!allowed.length) return []
   if (paths.has('/')) allowed.push('dashboard')
   if (paths.has('/clients')) allowed.push('clients')

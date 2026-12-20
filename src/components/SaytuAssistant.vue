@@ -38,6 +38,13 @@
             <div class="card">
               <p class="mb-1 text-xs font-semibold text-indigo-700">{{ item.source || 'SAYTU LIGGEEY' }}</p>
               <p>{{ item.text }}</p>
+              <div v-if="item.projections" class="my-3 space-y-2">
+                <div v-for="point in item.projections" :key="point.days" class="rounded-xl px-3 py-2" :class="point.negative ? 'bg-rose-50 text-rose-900' : 'bg-indigo-50 text-indigo-950'">
+                  <div class="flex flex-wrap justify-between gap-1"><span>À {{ point.days }} jours</span><strong>{{ point.amount }}</strong></div>
+                  <p class="text-xs">Scénarios · {{ point.range }}</p>
+                </div>
+              </div>
+              <p v-if="item.warning" role="status" class="my-2 rounded-lg bg-amber-50 p-2 font-semibold text-amber-900">{{ item.warning }}</p>
               <div v-for="(row,j) in item.rows" :key="j" class="mt-3 border-t pt-2">
                 <strong>{{ row.title }}</strong>
                 <p class="text-xs text-slate-600">{{ row.detail }}</p>
@@ -50,6 +57,10 @@
                 <button v-for="a in item.actions" :key="a.label" type="button" class="chip" :disabled="busy" @click="act(a)">{{ a.label }} →</button>
                 <button v-if="item.guide" class="chip" :disabled="busy" @click="guide(item)">Conseils Gemini</button>
               </div>
+              <details v-if="item.explanation" class="mt-3 text-xs text-slate-600">
+                <summary class="cursor-pointer font-semibold">Méthode et limites</summary>
+                <p class="mt-2">{{ item.explanation }}</p>
+              </details>
               <p v-if="item.plan" class="mt-3 rounded-lg bg-indigo-50 p-3">{{ item.plan }}</p>
             </div>
           </div>
@@ -102,7 +113,10 @@
           <p v-if="busy">Recherche en cours…</p>
           <p v-if="notice" role="status">{{ notice }}</p>
         </div>
-        <footer v-if="!review && !action" class="space-y-3 border-t bg-white p-4">
+        <footer v-if="!review && !action" class="max-h-[45dvh] space-y-2 overflow-y-auto border-t bg-white p-3">
+          <div v-if="analyses.length" class="flex gap-2 overflow-x-auto pb-1">
+            <button v-for="q in analyses" :key="q" class="chip shrink-0 bg-teal-50" :disabled="busy" @click="ask(q)">{{ q }}</button>
+          </div>
           <div v-if="available.length" class="flex flex-wrap gap-1">
             <button v-for="key in available" :key="key" class="chip bg-indigo-50" :disabled="busy" @click="ask(labels[key])">{{ labels[key] }}</button>
           </div>
@@ -132,6 +146,7 @@ import { answer } from './saytuAi.mjs'
 import AssistantAction from './AssistantAction.vue'
 import { useAssistantTransfer } from './assistantTransfer'
 import { labels, canPrepare, parseAction } from './assistantActions.mjs'
+import { forecastPrompts } from './assistantForecast.mjs'
 import { briefing, prompts, respond } from './assistantCopilot.mjs'
 
 const props = defineProps({ home: Boolean, access: { type: Array, required: true }, name: String })
@@ -181,6 +196,7 @@ async function applyAction(kind,payload) {
 }
 const review = ref(false), general = ref(''), reference = ref('')
 const context = ref(null), brief = ref(null), briefingOpen = ref(false)
+const analyses = computed(()=>forecastPrompts(props.access))
 const questions = computed(() => prompts(props.access,context.value))
 const get = async (url,params) => (await api.get(url,{params})).data
 const displayName = computed(() => props.name?.trim().split(' ')[0] || '')
@@ -290,7 +306,7 @@ async function askGemini() {
   notice.value = ''
   try {
     const question = general.value.trim()
-    const { data } = await api.post('/saytu-ai/question', { module:props.access[0], question, consent:true })
+    const { data } = await api.post('/saytu-ai/question', { module:props.access[0]==='cashForecast'?'dashboard':props.access[0], question, consent:true })
     append({ q:question, text:data.text, source:'Gemini · Conseil général à vérifier' })
     general.value = ''
     review.value = false
