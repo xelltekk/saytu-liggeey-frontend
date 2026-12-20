@@ -36,6 +36,7 @@
     </div>
 
     <form v-else-if="activeTab === 'saisie'" class="rounded-xl border border-xelltekk-100 bg-white p-4 shadow-sm" @submit.prevent="saveAction">
+    <p v-if="assistantDraft" class="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-900">✦ SAYTU AI · Vérifiez les informations proposées avant de les enregistrer.</p>
       <div class="grid gap-4 md:grid-cols-2">
         <label class="block md:col-span-2">
           <span class="mb-1 block text-sm font-bold text-slate-700">Prospect / client concerné *</span>
@@ -154,6 +155,7 @@
 </template>
 
 <script setup>
+import { takeAssistantDraft } from '@/components/assistantTransfer'
 import { useCreationReturn } from '@/composables/useCreationReturn'
 const returnAfterCreation = useCreationReturn()
 import { computed, onMounted, reactive, ref } from 'vue'
@@ -164,6 +166,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { hasAnyRole } from '@/utils/access'
 
+const assistantDraft = takeAssistantDraft('task')
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
@@ -185,7 +188,13 @@ const commerciaux = ref([])
 const form = reactive(defaultForm())
 
 onMounted(async () => {
-  await loadCommerciaux()
+  const loaded = loadCommerciaux()
+  if (assistantDraft && isCreate.value) {
+    Object.assign(form,assistantDraft)
+    await loaded
+    return
+  }
+  await loaded
 
   if (isCreate.value) {
     Object.assign(form, defaultForm(), {

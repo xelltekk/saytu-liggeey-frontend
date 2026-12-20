@@ -6,6 +6,8 @@
 
 <script setup>
 import { computed, defineComponent, h } from 'vue'
+import { useAssistantTransfer } from '@/components/assistantTransfer'
+import { routes } from '@/components/assistantActions.mjs'
 import CachedRoutePage from '@/components/CachedRoutePage.vue'
 import { useModulesStore } from '@/stores/modules'
 import { moduleKeysForPath } from './modulePolicy.mjs'
@@ -30,5 +32,11 @@ const includedNames = computed(() => {
   wrapperFor(owner.value)
   return [...wrappers.keys()].filter(key => key.split('__').every(module => modules.allows(module))).map(key => `ModuleRoute_${key}`)
 })
-const cacheKey = computed(() => `${modules.tenantId ?? 'legacy'}:${props.route.path}`)
+const transfer = useAssistantTransfer()
+const cacheKey = computed(() => {
+  const base = `${modules.tenantId ?? 'legacy'}:${props.route.path}`
+  const token = props.route.query?.assistantDraft
+  return token && Object.values(routes).includes(props.route.name)
+    ? `${base}:${transfer?.identity.value}:${token}` : base
+})
 </script>

@@ -1,5 +1,6 @@
 <template>
   <form ref="formElement" novalidate @input="clearEditedError" @change="clearEditedError" @submit.prevent="handleSubmit" class="space-y-4">
+    <p v-if="assistantDraft" class="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-900">✦ SAYTU AI · Vérifiez les informations proposées avant de les enregistrer.</p>
     <FormErrorSummary :errors="errors" :messages="errorMessages" :labels="errorLabels" :title="Object.keys(errors).length ? 'Champs à corriger' : 'Enregistrement non confirmé'" :subtitle="Object.keys(errors).length ? 'Corrigez les champs indiqués. Vos saisies sont conservées.' : 'Vos saisies sont conservées dans ce formulaire.'" />
 
     <!-- En-tête : client + dates -->
@@ -296,6 +297,7 @@
 </template>
 
 <script setup>
+import { takeAssistantDraft } from '@/components/assistantTransfer'
 import FieldError from './FieldError.vue'
 import { validateCommercialDocument, validateCommercialProduct, focusInvalidField } from '@/utils/commercialValidation.mjs'
 import TaxRateSelect from './TaxRateSelect.vue'
@@ -307,6 +309,7 @@ import ClientSearchSelect from '@/components/ClientSearchSelect.vue'
 import RichDesignationEditor from '@/components/RichDesignationEditor.vue'
 import { errorMessagesFromResponse, validationErrors } from '@/utils/formErrors'
 
+const assistantDraft = takeAssistantDraft('quote')
 const props = defineProps({
   devis: { type: Object, default: null },
   client: { type: Object, default: null },
@@ -545,6 +548,11 @@ watch(() => props.devis, async (val) => {
     }
     form.conditions_paiement = conditionsPaiementTexte(paymentConditionPresets[0].texte)
     ajouterLigne() // Une ligne par défaut
+    if (assistantDraft) {
+      form.client_id = assistantDraft.client_id
+      appliquerProduit(0, assistantDraft.product)
+      form.lignes[0].quantite = assistantDraft.quantity
+    }
   }
   errors.value = {}
   errorMessages.value = []
@@ -562,6 +570,9 @@ onMounted(async () => {
     ])
     clients.value = respClients.data.data
     produits.value = respProduits.data.data
+    if (assistantDraft && !produits.value.some(p => p.id === assistantDraft.product.id)) {
+      produits.value.push(assistantDraft.product)
+    }
     paymentModalities.value = respModalites.data?.texte || ''
     if (!props.devis?.id && paymentModalities.value && (!form.conditions_paiement || form.conditions_paiement === paymentConditionPresets[0].texte)) {
       form.conditions_paiement = conditionsPaiementTexte(paymentConditionPresets[0].texte)

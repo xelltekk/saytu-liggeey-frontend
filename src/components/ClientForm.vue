@@ -1,5 +1,6 @@
 <template>
   <form @submit.prevent="handleSubmit" class="space-y-4">
+    <p v-if="assistantDraft" class="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-900">✦ SAYTU AI · Vérifiez les informations proposées avant de les enregistrer.</p>
     <FormErrorSummary :errors="errors" :labels="errorLabels" />
 
     <!-- Identité -->
@@ -170,6 +171,7 @@
 </template>
 
 <script setup>
+import { takeAssistantDraft } from '@/components/assistantTransfer'
 import { reactive, ref, watch } from 'vue'
 import api from '@/services/api'
 import { useToast } from '@/composables/useToast'
@@ -177,6 +179,7 @@ import FormErrorSummary from '@/components/FormErrorSummary.vue'
 import TagSelector from '@/components/TagSelector.vue'
 import { errorMessagesFromResponse, validationErrors } from '@/utils/formErrors'
 
+const assistantDraft = takeAssistantDraft('client')
 const props = defineProps({
   client: { type: Object, default: null }, // null = création, objet = édition
   submitLabel: { type: String, default: '' },
@@ -231,7 +234,7 @@ watch(() => props.client, (newClient) => {
     const { tags, ...clientData } = newClient
     Object.assign(form, defaultForm(), clientData, { tag_ids: tagIds })
   } else {
-    Object.assign(form, defaultForm())
+    Object.assign(form, defaultForm(), assistantDraft || {})
   }
   errors.value = {}
 }, { immediate: true })

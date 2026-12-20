@@ -14,6 +14,7 @@
           <button aria-label="Fermer" class="p-2 text-xl" @click="panel.close()">×</button>
         </header>
         <div ref="thread" class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
+          <template v-if="!action">
           <div v-if="!history.length && !review" class="card">
             <strong>Bonjour {{ displayName }}</strong>
             <p class="mt-1">Posez une question puis précisez votre demande. La discussion est effacée au rechargement ou à la déconnexion.</p>
@@ -96,10 +97,15 @@
               <button class="chip" :disabled="busy" @click="draft=false">Fermer</button>
             </div>
           </div>
+          </template>
+          <AssistantAction v-else data-action :initial="action" :access="access" :busy="busy" @apply="applyAction" @cancel="action=null;notice=''" />
           <p v-if="busy">Recherche en cours…</p>
           <p v-if="notice" role="status">{{ notice }}</p>
         </div>
-        <footer v-if="!review" class="space-y-3 border-t bg-white p-4">
+        <footer v-if="!review && !action" class="space-y-3 border-t bg-white p-4">
+          <div v-if="available.length" class="flex flex-wrap gap-1">
+            <button v-for="key in available" :key="key" class="chip bg-indigo-50" :disabled="busy" @click="ask(labels[key])">{{ labels[key] }}</button>
+          </div>
           <div class="flex gap-2 overflow-x-auto pb-1">
             <button v-if="draft" class="chip shrink-0" :disabled="busy" @click="focusSection('[data-draft]')">Mon brouillon</button>
             <button v-for="q in questions" :key="q" class="chip shrink-0" :disabled="busy" @click="ask(q)">{{ q }}</button>
@@ -123,10 +129,56 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/services/api'
 import { answer } from './saytuAi.mjs'
+import AssistantAction from './AssistantAction.vue'
+import { useAssistantTransfer } from './assistantTransfer'
+import { labels, canPrepare, parseAction } from './assistantActions.mjs'
 import { briefing, prompts, respond } from './assistantCopilot.mjs'
 
 const props = defineProps({ home: Boolean, access: { type: Array, required: true }, name: String })
 const router = useRouter()
+const transfer=useAssistantTransfer()
+const action=ref(null)
+const available=computed(()=>Object.keys(labels).filter(kind=>canPrepare(kind,props.access)))
+function prepare(text) {
+  const model=parseAction(text,context.value)
+  if (!model) return false
+  if (!canPrepare(model.kind,props.access)) {
+    notice.value='Cette préparation nécessite des droits supplémentaires.'
+    scrollDown()
+    return true
+  }
+  if (model.kind==='reminder' && !props.access.includes('devis') && !model.reference) model.topic='paiement'
+  action.value=model
+  input.value=''
+  focusSection('[data-action]')
+  return true
+}
+async function applyAction(kind,payload) {
+  if (busy.value || !canPrepare(kind,props.access)) return
+  if (kind==='reminder') {
+    if (openDraft(payload.topic,payload.reference)) {
+      action.value=null
+      focusSection('[data-draft]')
+    }
+    return
+  }
+  const target=transfer?.prepare(kind,payload)
+  if (!target) return
+  busy.value=true
+  try {
+    const failure=await router.push(target)
+    if (failure || router.currentRoute.value.name!==target.name) {
+      transfer.cancel()
+      notice.value='Ouverture annulée. La préparation reste disponible.'
+      return
+    }
+    action.value=null
+    panel.value?.close()
+  } catch {
+    transfer.cancel()
+    notice.value='Formulaire indisponible. Réessayez dans un instant.'
+  } finally { busy.value=false }
+}
 const review = ref(false), general = ref(''), reference = ref('')
 const context = ref(null), brief = ref(null), briefingOpen = ref(false)
 const questions = computed(() => prompts(props.access,context.value))
@@ -160,6 +212,7 @@ function show() {
   scrollDown()
 }
 function clear() {
+  action.value = null
   context.value = null
   history.value = []
   general.value = reference.value = input.value = notice.value = draftText.value = variant.value = ''
@@ -217,6 +270,7 @@ async function ask(q) {
   busy.value = true
   notice.value = ''
   try {
+    if (prepare(q.trim())) return
     const result = await respond(q.trim(), props.access, get, context.value)
     if (result.brief) {
       brief.value = result.brief
