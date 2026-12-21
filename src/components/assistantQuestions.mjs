@@ -1,3 +1,4 @@
+import { stockAdvice } from './stockAdvice.mjs'
 import { answer } from './saytuAi.mjs'
 
 const normalize = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
@@ -75,20 +76,20 @@ export async function businessAnswer(question, access, get) {
         return {text:'Liste des alertes indisponible. Consultez le module Stock.',actions}
       }
       const rows = data.map(p=>({
-        title:p.libelle, detail:[p.reference,p.niveau_label,'Stock · '+p.stock_total+' '+p.unite,'Seuil · '+p.seuil_pilotage].join(' · '),
+        title:p.libelle, detail:[p.reference,p.niveau_label,(p.stock_disponible == null ? 'Stock · '+p.stock_total : 'Disponible · '+p.stock_disponible)+' '+p.unite,'Seuil · '+p.seuil_pilotage,stockAdvice(p)].join(' · '),
         actions:access.includes('produits') ? [link('Fiche produit','/produits/'+p.id)] : [],
       }))
       return {text:label+' · '+rows.length+more(rows.length,5),rows:rows.slice(0,5),actions,
         guide:['stock',level==='rupture'?'ruptures':'seuils']}
     }
-    const result = await get('/stocks/reapprovisionnement', { periode_jours:90 })
+    const result = await get('/stocks/reapprovisionnement', { periode_jours:30 })
     const rows = result.data.filter(p => Number(p.quantite_recommandee) > 0)
     const budget = rows.reduce((sum,p)=>sum+Number(p.budget_estime || 0),0)
     return {
       text: 'Références à commander' + ' · ' + rows.length + more(rows.length,5) +
-        (rows.length ? '\nBudget estimé HT · '+money(budget)+'\nCalcul sur 90 jours de sorties. Vérifiez les livraisons en attente.' : ''),
+        (rows.length ? '\nBudget estimé HT · '+money(budget)+'\nCalcul sur 30 jours complets, après déduction des réservations. Vérifiez les livraisons en attente.' : ''),
       rows: rows.slice(0,5).map(p=>({
-        title: p.libelle, detail: [p.reference,'Disponible · '+p.stock_disponible,'Suggestion · '+p.quantite_recommandee+' '+(p.unite||'')].filter(Boolean).join(' · '),
+        title: p.libelle, detail: [p.reference,'Disponible · '+p.stock_disponible,stockAdvice(p)].filter(Boolean).join(' · '),
         actions: access.includes('produits') ? [link('Fiche produit','/produits/'+p.id)] : [],
       })),
       actions: [link('Réapprovisionnement','/stock?tab=reappro'),link('Voir les alertes','/stock?tab=alertes')],

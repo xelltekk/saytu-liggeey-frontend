@@ -1,3 +1,4 @@
+import { stockAdvice } from './stockAdvice.mjs'
 const money = n => Math.round(n).toLocaleString('fr-FR')+' FCFA'
 const date = s => s.slice(0,10).split('-').reverse().join('/')
 const sales = a => a.includes('factures') && !a.includes('salesOnly')
@@ -16,7 +17,7 @@ function topic(q) {
   if (/rapport|bilan/.test(q) && /quotidien|journalier|du jour|hier/.test(q)) return 4
   if (/rentabil|ameliorer .*marge|marges? faibles?/.test(q)) return 3
   if (/risque|anticip|previ|prevu|couverture|reappro|bientot|prochain/.test(q)) {
-    if (/rupture|stock|reappro/.test(q)) return 1
+    if (/rupture|stock/.test(q) && !/reappro|commander/.test(q)) return 1
     if (/impaye|retard|echeance|non.paiement/.test(q)) return 2
   }
   if (/^(?:(?:quelles sont |affiche |voir )?(?:mes |les )?)alertes?(?: automatiques?| du jour)?$/.test(q)) return 0
@@ -36,10 +37,9 @@ function signals(data,a,index) {
     if (index===2) for (const r of data.priorites) add(r.numero+' · '+money(r.reste_a_payer),'Échéance le '+date(r.date_echeance))
   }
   if ((!index||index===1) && stock(a) && data.stock?.nombre) {
-    add(data.stock.nombre+' référence(s) à surveiller','Contrôlez les commandes en cours et les délais fournisseurs.',link('Consulter le stock','/stock'))
+    add(data.stock.nombre+' référence(s) à surveiller','Contrôlez les commandes en cours et les délais fournisseurs.',[...link('Consulter le stock','/stock'),...link('Réapprovisionnement','/stock?tab=reappro')])
     for (const p of data.stock.articles.slice(0,index?6:2)) {
-      const status=+p.restant<=0?'Stock épuisé ou réservé':p.jours==null?'Seuil atteint · rythme inconnu':'Couverture ≈ '+Number(p.jours).toLocaleString('fr-FR',{maximumFractionDigits:1})+' j'
-      add(p.reference+' · '+p.libelle,status+' · Stock libre '+Number(p.restant).toLocaleString('fr-FR'))
+      add(p.reference+' · '+p.libelle,'Stock libre '+Number(p.restant).toLocaleString('fr-FR')+' · '+stockAdvice(p))
     }
   }
   const m=data.marges
@@ -83,7 +83,7 @@ export async function watchAnswer(q,a,get) {
   const explanation=[
     report?'CA global XOF sur les derniers jours complets, comparé à la même durée précédente. Les alertes reflètent la situation actuelle.':'',
     sales(a)&&(!index||index===2||report)?'Encours XOF hors boutique et avoirs. Priorité selon l’échéance, sans estimation de probabilité. Jusqu’à quatre références par ordre d’échéance.':'',
-    stock(a)&&(!index||index===1||report)?'Stock libre tous dépôts, réservations déduites. Seuil atteint ou couverture ≤ 14 jours au rythme des sorties des 30 derniers jours complets, hors livraisons futures. Extrait des références prioritaires.':'',
+    stock(a)&&(!index||index===1||report)?'Stock libre tous dépôts, réservations déduites. Seuil atteint ou couverture ≤ 14 jours au rythme des sorties des 30 derniers jours complets, hors livraisons futures. La quantité proposée complète le stock libre jusqu’au plus élevé des deux objectifs, 30 jours de sorties ou le seuil de pilotage majoré du stock de sécurité. Extrait des références prioritaires.':'',
     margin(a)&&(!index||index===3||report)?'Marge indicative sur 30 jours complets en XOF, ventes HT après remises moins coûts d’achat actuels connus, hors charges et avoirs. Seuil de surveillance de 15 % du CA HT.':''
   ].filter(Boolean).join(' ')
   return {text,rows,explanation,source:'SAYTU AI · Veille'}

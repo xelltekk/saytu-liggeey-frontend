@@ -19,12 +19,13 @@ test('no requests outside the user scope or automatic transmission of an open qu
 test('stock includes only the requested rows and estimated budget', async () => {
   const get = async (url,params) => {
     assert.equal(url,'/stocks/reapprovisionnement')
-    assert.equal(params.periode_jours,90)
-    return {data:[{id:1,niveau:'rupture',quantite_recommandee:3,budget_estime:600},{niveau:'alerte',quantite_recommandee:0,budget_estime:10}]}
+    assert.equal(params.periode_jours,30)
+    return {data:[{id:1,niveau:'rupture',quantite_recommandee:3,budget_estime:600,stock_disponible:0,unite:"pièce"},{niveau:'alerte',quantite_recommandee:0,budget_estime:10}]}
   }
   const r=await businessAnswer('Quels produits commander ?',['stock'],get)
   assert.equal(r.rows.length,1)
   assert.match(r.text,/600 FCFA/)
+  assert.match(r.rows[0].detail,/3 pièces · Stock épuisé/)
   assert.deepEqual(r.rows[0].actions,[])
 })
 test('due today uses the sales worklist including earlier overdue tasks', async () => {

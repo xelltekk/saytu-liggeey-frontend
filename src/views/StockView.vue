@@ -280,10 +280,11 @@
             </div>
             <p class="text-xs font-mono text-slate-500">{{ a.reference || '-' }}</p>
             <p class="mt-2 text-sm">
-              Stock : <strong class="text-red-700">{{ formatQte(a.stock_total) }}</strong>
+              Disponible · <strong class="text-red-700">{{ formatQte(a.stock_disponible ?? a.stock_total) }}</strong>
               <span class="text-slate-500"> / seuil {{ a.seuil_pilotage ?? a.stock_alerte }}</span>
             </p>
-            <p class="mt-1 text-xs font-bold text-cyan-800">À recommander : {{ formatQte(a.quantite_recommandee) }} {{ a.unite || '' }}</p>
+            <p class="mt-1 text-xs font-bold text-cyan-800">À commander · {{ formatQte(a.quantite_recommandee) }} {{ a.unite || '' }}</p>
+            <p class="mt-1 text-xs text-slate-600">{{ depletion(a) }}</p>
           </article>
         </div>
         <p v-else class="rounded-xl bg-emerald-50 p-5 text-center text-sm font-bold text-emerald-700">Aucune alerte critique actuellement.</p>
@@ -931,7 +932,7 @@
             <SortableTh column="reference" :active="alerteSort.key === 'reference'" :icon="alerteSortIcon('reference')" @sort="toggleAlerteSort">Référence</SortableTh>
             <SortableTh column="produit" :active="alerteSort.key === 'produit'" :icon="alerteSortIcon('produit')" @sort="toggleAlerteSort">Produit</SortableTh>
             <SortableTh column="niveau" :active="alerteSort.key === 'niveau'" :icon="alerteSortIcon('niveau')" align="center" @sort="toggleAlerteSort">Urgence</SortableTh>
-            <SortableTh column="stock" :active="alerteSort.key === 'stock'" :icon="alerteSortIcon('stock')" align="right" @sort="toggleAlerteSort">Stock actuel</SortableTh>
+            <SortableTh column="stock" :active="alerteSort.key === 'stock'" :icon="alerteSortIcon('stock')" align="right" @sort="toggleAlerteSort">Disponible</SortableTh>
             <SortableTh column="seuil" :active="alerteSort.key === 'seuil'" :icon="alerteSortIcon('seuil')" align="right" @sort="toggleAlerteSort">Seuils</SortableTh>
             <SortableTh column="recommande" :active="alerteSort.key === 'recommande'" :icon="alerteSortIcon('recommande')" align="right" @sort="toggleAlerteSort">À recommander</SortableTh>
             <th class="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">Action</th>
@@ -948,7 +949,7 @@
               <span class="badge text-xs" :class="alertLevelBadge(a.niveau)">{{ alertLevelLabel(a.niveau) }}</span>
             </td>
             <td class="px-4 py-3 text-sm text-right font-mono font-bold" :class="a.niveau === 'rupture' ? 'text-red-700' : 'text-orange-700'">
-              {{ formatQte(a.stock_total) }}
+              {{ formatQte(a.stock_disponible ?? a.stock_total) }}
             </td>
             <td class="px-4 py-3 text-right text-xs text-gray-600">
               <div>Alerte : <strong class="font-mono">{{ a.stock_alerte }}</strong></div>
@@ -958,6 +959,7 @@
             <td class="px-4 py-3 text-right">
               <div class="font-mono text-sm font-black text-cyan-700">{{ formatQte(a.quantite_recommandee) }} {{ a.unite || '' }}</div>
               <div class="text-xs text-slate-500">≈ {{ formatPrice(a.valeur_estimee) }}</div>
+              <div class="text-xs text-slate-600">{{ depletion(a) }}</div>
             </td>
             <td class="px-4 py-3 text-right">
               <div class="flex flex-wrap justify-end gap-2">
@@ -992,7 +994,7 @@
         <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h2 class="text-base font-black text-slate-900">Réapprovisionnement intelligent</h2>
-            <p class="text-xs text-cyan-800">La proposition tient compte du disponible, des seuils et de la consommation récente.</p>
+            <p class="text-xs text-cyan-800">Objectif de 30 jours de sorties ou seuil de pilotage majoré du stock de sécurité si celui-ci est supérieur. Réservations déduites. Vérifiez les livraisons attendues avant de commander.</p>
           </div>
           <div class="grid grid-cols-2 gap-2 md:grid-cols-4">
             <div class="rounded-xl border border-cyan-200 bg-white px-3 py-2 text-right">
@@ -1021,7 +1023,7 @@
               <th class="px-4 py-3 text-left text-xs font-semibold uppercase text-gray-500">Produit</th>
               <th class="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">Disponible</th>
               <th class="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">Sorties période</th>
-              <th class="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">Couverture</th>
+              <th class="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">Rupture estimée</th>
               <th class="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">À commander</th>
               <th class="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">Budget</th>
             </tr>
@@ -1037,7 +1039,7 @@
               </td>
               <td class="px-4 py-3 text-right font-mono">{{ formatQte(row.sorties_periode) }}</td>
               <td class="px-4 py-3 text-right text-sm">
-                {{ row.couverture_jours === null ? '∞' : `${row.couverture_jours} j` }}
+                {{ depletion(row) }}
                 <p class="text-xs text-slate-500">{{ formatQte(row.moyenne_jour) }}/jour</p>
               </td>
               <td class="px-4 py-3 text-right font-mono font-black text-cyan-700">{{ formatQte(row.quantite_recommandee) }} {{ row.unite }}</td>
@@ -1299,6 +1301,7 @@
 </template>
 
 <script setup>
+import { depletion } from '@/components/stockAdvice.mjs'
 import SaytuInsights from '@/components/SaytuInsights.vue'
 import { stockInsights, coverageInsights } from '@/components/saytuInsights.mjs'
 import { usePageReactivation } from '@/composables/usePageReactivation'
@@ -1382,7 +1385,7 @@ const filters = reactive({
   reservation_statut: 'active',
   series_statut: '',
   validation_statut: 'a_valider',
-  reappro_period: 90,
+  reappro_period: 30,
 })
 const inventoryDrafts = reactive({})
 const inventoryLineDrafts = reactive({})
@@ -1459,7 +1462,7 @@ const sortedAlertes = computed(() => sortedAlerteRows(alertes.value, {
   reference: 'reference',
   produit: 'libelle',
   niveau: (alerte) => alertLevelRank(alerte.niveau),
-  stock: (alerte) => parseFloat(alerte.stock_total || 0),
+  stock: (alerte) => parseFloat(alerte.stock_disponible ?? alerte.stock_total ?? 0),
   seuil: (alerte) => parseFloat(alerte.seuil_pilotage || alerte.stock_alerte || 0),
   recommande: (alerte) => parseFloat(alerte.quantite_recommandee || 0),
 }))
@@ -1876,7 +1879,7 @@ function alertFilterParams() {
 function reapproFilterParams() {
   return {
     search: filters.search || undefined,
-    periode_jours: filters.reappro_period || 90,
+    periode_jours: filters.reappro_period || 30,
   }
 }
 
@@ -1983,7 +1986,7 @@ function normalizeReservationResume(data) {
 }
 
 function emptyReapproResume() {
-  return { produits: 0, ruptures: 0, critiques: 0, quantite_recommandee: 0, budget_estime: 0, periode_jours: 90 }
+  return { produits: 0, ruptures: 0, critiques: 0, quantite_recommandee: 0, budget_estime: 0, periode_jours: 30 }
 }
 
 function normalizeReapproResume(data) {
@@ -1993,7 +1996,7 @@ function normalizeReapproResume(data) {
     critiques: Number(data?.critiques || 0),
     quantite_recommandee: Number(data?.quantite_recommandee || 0),
     budget_estime: Number(data?.budget_estime || 0),
-    periode_jours: Number(data?.periode_jours || 90),
+    periode_jours: Number(data?.periode_jours || 30),
   }
 }
 
@@ -2251,7 +2254,7 @@ function buildAlertDemandPayload(rows) {
     justification: [
       `Demande générée depuis les alertes de stock le ${new Date().toLocaleDateString('fr-FR')}.`,
       `Budget estimé : ${formatPrice(estimatedBudget)} XOF.`,
-      'Les quantités proposées sont calculées à partir du stock actuel, du stock d’alerte et du stock de sécurité.',
+      'Les suggestions tiennent compte du disponible, des seuils et des sorties des 30 derniers jours complets.',
     ].join('\n'),
     lignes: rows.map(row => ({
       produit_id: row.id,
@@ -2259,7 +2262,7 @@ function buildAlertDemandPayload(rows) {
       prix_estime_ht: Number(row.prix_achat_ht || 0),
       notes: [
         `Urgence : ${alertLevelLabel(row.niveau)}`,
-        `Stock actuel : ${formatQte(row.stock_total)} ${row.unite || ''}`.trim(),
+        `Disponible · ${formatQte(row.stock_disponible ?? row.stock_total)} ${row.unite || ''}`.trim(),
         `Seuil pilotage : ${formatQte(row.seuil_pilotage)}`,
         `Quantité recommandée : ${formatQte(row.quantite_recommandee)} ${row.unite || ''}`.trim(),
       ].join(' · '),

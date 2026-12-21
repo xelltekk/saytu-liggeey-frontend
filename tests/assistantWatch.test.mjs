@@ -32,3 +32,15 @@ test('Une alerte absente ne devient pas un risque inventé',async()=>{
   const res=await respond('Mes alertes',a,async()=>({date:data.date,echeances:[],stock:{nombre:0}}))
   assert.match(res.text,/Aucune alerte/)
 })
+
+test('La veille distingue le délai estimé des sorties absentes',async()=>{
+  const sample=structuredClone(data)
+  const p=sample.stock.articles[0]
+  Object.assign(p,{restant:3,unite:'pièce',quantite_recommandee:7})
+  for (const [jours,texte] of [[null,/Délai inconnu/],[0.5,/moins d’un jour/],[4.5,/4,5 jours/]]) {
+    p.jours=jours
+    const reply=await respond('Ruptures prévues',a,async()=>sample)
+    assert.match(reply.rows[1].detail,/À commander · 7 pièces/)
+    assert.match(reply.rows[1].detail,texte)
+  }
+})
