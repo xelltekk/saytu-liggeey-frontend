@@ -1,6 +1,6 @@
 <template>
   <button v-if="home && brief" class="brief" @click="showBrief">
-    <strong>✦ SAYTU AI 2.0</strong>
+    <strong>✦ SAYTU AI 3.0</strong>
     <span>{{ displayName }} · {{ brief.items[0]?.urgent ? brief.items[0].title : brief.text }}</span>
     <strong class="ml-auto">Mon briefing →</strong>
   </button>
@@ -16,7 +16,7 @@
     <dialog ref="panel" aria-labelledby="saytu-title" @click.self="panel.close()">
       <section class="wrap">
         <header class="flex items-center justify-between p-5">
-          <div><h2 id="saytu-title" class="text-lg font-bold">✦ SAYTU AI 2.0</h2>
+          <div><h2 id="saytu-title" class="text-lg font-bold">✦ SAYTU AI 3.0</h2>
             <p class="text-xs">Mémoire de cet onglet · {{ displayName }}</p></div>
           <button aria-label="Fermer" class="p-2 text-xl" @click="panel.close()">×</button>
         </header>
@@ -62,7 +62,7 @@
               </div>
               <div v-if="item.actions?.length || item.guide" class="mt-3 flex flex-wrap gap-1">
                 <button v-for="a in item.actions" :key="a.label" type="button" class="chip" :disabled="busy" @click="act(a)">{{ a.label }} →</button>
-                <button v-if="item.guide" class="chip" :disabled="busy" @click="guide(item)">Conseils Gemini</button>
+                <button v-if="item.guide" class="chip" :disabled="busy" @click="guide(item)">Conseils SAYTU AI</button>
               </div>
               <details v-if="item.explanation" class="mt-3 text-xs text-slate-600">
                 <summary class="cursor-pointer font-semibold">Méthode et limites</summary>
@@ -72,11 +72,11 @@
             </div>
           </div>
           <form v-if="review" class="card" @submit.prevent="askGemini">
-            <label for="general-question" class="font-semibold">Question générale à Gemini</label>
-            <p class="my-2 text-xs">Pour un conseil général, Google pourra utiliser cette question pour améliorer ses services. Retirez les noms, coordonnées, chiffres internes et toute information confidentielle. Gemini ne voit ni vos dossiers ni cet historique.</p>
+            <label for="general-question" class="font-semibold">Question générale à SAYTU AI</label>
+            <p class="my-2 text-xs">Seule ta question sera transmise à SAYTU AI sur Hostinger. Si sa réponse est indisponible ou inutilisable, Gemini prendra le relais. Google pourra alors utiliser ta question pour améliorer ses services. Retirez les noms, coordonnées, chiffres internes et toute information confidentielle. Aucun dossier ni historique ne sera joint.</p>
             <textarea id="general-question" v-model="general" required minlength="5" maxlength="500" rows="3" class="w-full rounded-lg border p-2" :disabled="busy" />
             <div class="mt-2 flex flex-wrap gap-2">
-              <button class="chip bg-indigo-50" :disabled="busy || general.trim().length < 5">Envoyer à Gemini</button>
+              <button class="chip bg-indigo-50" :disabled="busy || general.trim().length < 5">Envoyer à SAYTU AI</button>
               <button type="button" class="chip" :disabled="busy" @click="review=false; general=''">Annuler</button>
             </div>
           </form>
@@ -84,7 +84,7 @@
             <label for="saytu-draft" class="font-semibold">Brouillon à relire</label>
             <textarea id="saytu-draft" v-model="draftText" :disabled="busy" rows="6" maxlength="1500" class="mt-2 w-full rounded-lg border p-2" />
             <fieldset v-if="stats?.gemini" class="my-3 space-y-2 rounded-xl bg-indigo-50 p-3" :disabled="busy">
-              <legend class="font-semibold text-indigo-900">Créer une variante avec Gemini</legend>
+              <legend class="font-semibold text-indigo-900">Créer une variante avec SAYTU AI</legend>
               <div class="grid grid-cols-2 gap-2">
                 <label>Ton
                   <select v-model="tone" class="block w-full rounded-lg border bg-white p-1">
@@ -100,9 +100,10 @@
                   </select>
                 </label>
               </div>
-              <p class="text-xs">Google reçoit uniquement le type de relance, le ton et le canal. Votre texte reste ici. Complétez [référence] avant envoi.</p>
+              <p class="text-xs">SAYTU AI sur Hostinger, ou Gemini en secours, reçoit uniquement le type de relance, le ton et le canal. Votre texte reste ici. Complétez [référence] avant envoi.</p>
               <button class="chip bg-white" @click="generate">Générer une relance de {{ topic }}</button>
               <div v-if="variant" class="space-y-2 rounded-lg bg-white p-2">
+                <strong>{{ variantEngine }} · Brouillon à vérifier</strong>
                 <p class="whitespace-pre-line">{{ variant }}</p>
                 <button class="chip" @click="adopt">Utiliser cette version</button>
                 <button class="chip" @click="variant = ''">Ignorer</button>
@@ -136,7 +137,7 @@
             <button class="send" :disabled="busy || !input.trim()" aria-label="Poser la question">↑</button>
           </form>
           <div class="flex justify-between gap-2 text-xs text-slate-600">
-            <button class="chip" :disabled="busy" @click="reviewQuestion(input)">Question à Gemini</button>
+            <button class="chip" :disabled="busy" @click="reviewQuestion(input)">Question à SAYTU AI</button>
             <button :disabled="busy" class="underline" @click="clear">Effacer la discussion</button>
           </div>
         </footer>
@@ -157,6 +158,8 @@ import { watchPrompts, summary } from './assistantWatch.mjs'
 import { forecastPrompts } from './assistantForecast.mjs'
 import { briefing, prompts, respond } from './assistantCopilot.mjs'
 
+const engineLabel = data => data.engine === 'qwen3' ? 'SAYTU AI · Qwen3' : 'Gemini'
+const variantEngine = ref('')
 const props = defineProps({ home: Boolean, access: { type: Array, required: true }, name: String })
 const router = useRouter()
 const transfer=useAssistantTransfer()
@@ -344,8 +347,8 @@ async function askGemini() {
   notice.value = ''
   try {
     const question = general.value.trim()
-    const { data } = await api.post('/saytu-ai/question', { module:props.access[0]==='cashForecast'?'dashboard':props.access[0], question, consent:true })
-    append({ q:question, text:data.text, source:'Gemini · Conseil général à vérifier' })
+    const { data } = await api.post('/saytu-ai/question', { module:props.access[0]==='cashForecast'?'dashboard':props.access[0], question, consent:true, engine:'saytu3' })
+    append({ q:question, text:data.text, source:engineLabel(data)+' · Conseil général à vérifier' })
     general.value = ''
     review.value = false
   } catch (e) { failure(e); scrollDown() }
@@ -357,8 +360,8 @@ async function guide(item) {
   notice.value = ''
   try {
     const [module, scenario] = item.guide
-    const { data } = await api.post('/saytu-ai/conseil', { module, scenario })
-    item.plan = 'Gemini · Conseils sur ce thème\n' + data.text
+    const { data } = await api.post('/saytu-ai/conseil', { module, scenario, engine:'saytu3' })
+    item.plan = engineLabel(data)+' · Conseils sur ce thème\n' + data.text
   } catch (e) { failure(e); scrollDown() }
   finally { busy.value = false }
 }
@@ -380,13 +383,14 @@ async function generate() {
   notice.value = ''
   try {
     const { data } = await api.post(endpoint + '/gemini', {
-      topic: topic.value, tone: tone.value, channel: channel.value,
+      engine: 'saytu3', topic: topic.value, tone: tone.value, channel: channel.value,
     })
+    variantEngine.value = engineLabel(data)
     variant.value = data.text.replaceAll('[référence]', () => reference.value || '[référence]')
   } catch (error) {
     notice.value = error.response?.status === 429
       ? 'Limite de rédaction atteinte. Vous pouvez utiliser votre brouillon local.'
-      : 'Gemini est indisponible. Votre brouillon reste disponible.'
+      : 'Le service de rédaction est indisponible. Votre brouillon reste disponible.'
   } finally {
     busy.value = false
     scrollDown()

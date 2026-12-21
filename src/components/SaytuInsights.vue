@@ -8,16 +8,16 @@
     <p class="my-2 text-sm leading-6 text-slate-800">{{ current.detail }}</p>
     <div class="flex flex-wrap items-center gap-3">
       <button type="button" class="generate" :disabled="busy" @click="generate">
-        {{ busy ? 'Préparation…' : plan ? 'Autre plan avec Gemini' : 'Proposer un plan avec Gemini' }}
+        {{ busy ? 'Préparation…' : plan ? 'Autre plan avec SAYTU AI' : 'Proposer un plan avec SAYTU AI' }}
       </button>
       <button v-if="current.action" type="button" class="text-sm font-semibold text-indigo-800 underline"
         @click="$emit('open', current.target)">{{ current.action }} →</button>
     </div>
-    <p class="mt-2 text-xs text-slate-600">{{ scope }} · Seul le thème est transmis à Gemini.</p>
+    <p class="mt-2 text-xs text-slate-600">{{ scope }} · Seul le thème est transmis à SAYTU AI sur Hostinger, avec Gemini en secours.</p>
     <div aria-live="polite">
       <p v-if="error" class="mt-2 text-sm text-amber-900">{{ error }}</p>
       <div v-if="plan" class="mt-3 rounded-xl border border-indigo-100 bg-white p-3">
-        <strong class="text-sm text-indigo-900">Pistes à vérifier · Gemini</strong>
+        <strong class="text-sm text-indigo-900">Pistes à vérifier · {{ engine }}</strong>
         <p class="mt-1 whitespace-pre-line text-sm leading-6 text-slate-800">{{ plan }}</p>
       </div>
     </div>
@@ -29,6 +29,7 @@ import { computed, ref, watch } from 'vue'
 import api from '@/services/api'
 const props = defineProps({ module: String, items: Array, scope: String })
 defineEmits(['open'])
+const engine = ref('')
 const active = ref(0), busy = ref(false), plan = ref(''), error = ref('')
 const current = computed(() => props.items[active.value])
 let request = 0
@@ -44,13 +45,16 @@ async function generate() {
   busy.value = true
   error.value = ''
   try {
-    const { data } = await api.post('/saytu-ai/conseil', { module: props.module, scenario: current.value.scenario })
-    if (token === request) plan.value = data.text
+    const { data } = await api.post('/saytu-ai/conseil', { engine: 'saytu3', module: props.module, scenario: current.value.scenario })
+    if (token === request) {
+      engine.value = data.engine === 'qwen3' ? 'SAYTU AI · Qwen3' : 'Gemini'
+      plan.value = data.text
+    }
   } catch (e) {
     if (token !== request) return
     error.value = e.response?.status === 429 ? 'Limite de génération atteinte. Réessayez plus tard.'
       : e.response?.status === 403 ? 'Votre accès à ce module a changé.'
-      : 'Gemini est indisponible. Les indicateurs restent consultables.'
+      : 'Le service de conseil est indisponible. Les indicateurs restent consultables.'
   } finally {
     if (token === request) busy.value = false
   }
