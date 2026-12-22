@@ -13,7 +13,7 @@
   </section>
   <Teleport to="body">
     <button class="launcher" aria-label="Ouvrir SAYTU AI" @click="show">✦ <span class="hidden sm:inline">SAYTU AI</span></button>
-    <dialog ref="panel" aria-labelledby="saytu-title" @click.self="panel.close()">
+    <dialog ref="panel" @close="stopVoice" @cancel="stopVoice" aria-labelledby="saytu-title" @click.self="panel.close()">
       <section class="wrap">
         <header class="flex items-center justify-between p-5">
           <div><h2 id="saytu-title" class="text-lg font-bold">✦ SAYTU AI 3.0</h2>
@@ -45,6 +45,9 @@
             <div class="card">
               <p class="mb-1 text-xs font-semibold text-indigo-700">{{ item.source || 'SAYTU LIGGEEY' }}</p>
               <p>{{ item.text }}</p>
+              <button v-if="voice && !review" type="button" class="chip mt-2" :disabled="busy || listening" @click="read(item)">
+                {{ reading === item ? 'Arrêter la lecture' : 'Écouter la réponse' }}
+              </button>
               <div v-if="item.projections" class="my-3 space-y-2">
                 <div v-for="point in item.projections" :key="point.days" class="rounded-xl px-3 py-2" :class="point.negative ? 'bg-rose-50 text-rose-900' : 'bg-indigo-50 text-indigo-950'">
                   <div class="flex flex-wrap justify-between gap-1"><span>À {{ point.days }} jours</span><strong>{{ point.amount }}</strong></div>
@@ -132,9 +135,23 @@
             <button v-if="draft" class="chip shrink-0" :disabled="busy" @click="focusSection('[data-draft]')">Mon brouillon</button>
             <button v-for="q in questions" :key="q" class="chip shrink-0" :disabled="busy" @click="ask(q)">{{ q }}</button>
           </div>
-          <form class="flex gap-2" @submit.prevent="ask(input)">
-            <input v-model="input" aria-label="Votre question" :disabled="busy" maxlength="500" placeholder="Posez votre question…" class="min-w-0 flex-1 rounded-xl border p-3">
-            <button class="send" :disabled="busy || !input.trim()" aria-label="Poser la question">↑</button>
+          <div v-if="consent" class="rounded-xl bg-indigo-50 p-3 text-xs text-indigo-950">
+            <strong>Dictée en français</strong>
+            <p class="my-2">Le navigateur peut envoyer votre voix à son service de transcription. Évitez les informations confidentielles. Vous pourrez corriger le texte avant envoi.</p>
+            <button type="button" class="chip bg-white" @click="dictate">Démarrer la dictée</button>
+            <button type="button" class="ml-3 underline" @click="stopVoice">Annuler</button>
+          </div>
+          <p v-if="listening || hint" class="text-xs text-indigo-800" role="status">{{ listening ? 'Écoute en cours… Appuyez sur le carré pour annuler.' : hint }}</p>
+          <form class="flex gap-2" @submit.prevent="!listening && ask(input)">
+            <button type="button" class="microphone" :class="{ active: listening }" :disabled="busy || input.length >= 500"
+              :aria-label="listening ? 'Annuler la dictée' : 'Dicter une question'" :aria-pressed="listening" @click="microphone">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <rect v-if="listening" x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/>
+                <g v-else><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></g>
+              </svg>
+            </button>
+            <input v-model="input" aria-label="Votre question" @input="hint = ''" :disabled="busy || listening" maxlength="500" placeholder="Posez votre question…" class="min-w-0 flex-1 rounded-xl border p-3">
+            <button class="send" :disabled="busy || listening || !input.trim()" aria-label="Poser la question">↑</button>
           </form>
           <div class="flex justify-between gap-2 text-xs text-slate-600">
             <button class="chip" :disabled="busy" @click="reviewQuestion(input)">Question à SAYTU AI</button>
@@ -147,6 +164,7 @@
 </template>
 
 <script setup>
+import { useAssistantVoice } from './assistantVoice.mjs'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/services/api'
@@ -268,7 +286,9 @@ function show() {
   refresh()
   scrollDown()
 }
+const { consent, listening, hint, reading, voice, microphone, dictate, read, stopVoice } = useAssistantVoice(input, busy, action, review)
 function clear() {
+  stopVoice()
   action.value = null
   context.value = null
   history.value = []
@@ -413,6 +433,8 @@ async function rewrite() {
 </script>
 
 <style scoped>
+.microphone{display:grid;place-items:center;flex:0 0 44px;border-radius:12px;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe}
+.microphone.active{background:#be123c;color:white;border-color:#be123c}
 .brief,.launcher,header,.send{background:linear-gradient(110deg,#243b91,#6638bf);color:white}
 .brief,.launcher{display:flex;align-items:center;gap:.65rem;border-radius:1rem;font-size:.875rem;padding:.85rem 1.1rem}
 .brief{width:100%;flex-wrap:wrap;margin-bottom:1rem;gap:1rem}
