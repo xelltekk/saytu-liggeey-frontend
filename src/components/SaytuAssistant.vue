@@ -24,7 +24,7 @@
           <template v-if="!action">
           <div v-if="!history.length && !review" class="card">
             <strong>Bonjour {{ displayName }}</strong>
-            <p class="mt-1">Posez une question puis précisez votre demande. La discussion est effacée au rechargement ou à la déconnexion.</p>
+            <p class="mt-1">Essayez « Ouvre les factures » ou « Prépare un paiement ». Utilisez le micro pour dicter ou converser. La discussion est effacée au rechargement ou à la déconnexion.</p>
           </div>
           <div v-if="brief && (!history.length || briefingOpen) && !review" class="card" data-brief>
             <div class="flex items-center justify-between">
@@ -45,7 +45,7 @@
             <div class="card">
               <p class="mb-1 text-xs font-semibold text-indigo-700">{{ item.source || 'SAYTU LIGGEEY' }}</p>
               <p>{{ item.text }}</p>
-              <button v-if="voice && !review" type="button" class="chip mt-2" :disabled="busy || listening" @click="read(item)">
+              <button v-if="voice && !review" type="button" class="chip mt-2" :disabled="busy || listening || sending || conversation" @click="read(item)">
                 {{ reading === item ? 'Arrêter la lecture' : 'Écouter la réponse' }}
               </button>
               <div v-if="item.projections" class="my-3 space-y-2">
@@ -125,24 +125,31 @@
           <p v-if="notice" role="status">{{ notice }}</p>
         </div>
         <footer v-if="!review && !action" class="max-h-[45dvh] space-y-2 overflow-y-auto border-t bg-white p-3">
-          <div v-if="analyses.length" class="flex gap-2 overflow-x-auto pb-1">
+          <div v-if="!consent && !listening && !sending && !conversation && analyses.length" class="flex gap-2 overflow-x-auto pb-1">
             <button v-for="q in analyses" :key="q" class="chip shrink-0 bg-teal-50" :disabled="busy" @click="ask(q)">{{ q }}</button>
           </div>
-          <div v-if="available.length" class="flex flex-wrap gap-1">
+          <div v-if="!consent && !listening && !sending && !conversation && available.length" class="flex flex-wrap gap-1">
             <button v-for="key in available" :key="key" class="chip bg-indigo-50" :disabled="busy" @click="ask(labels[key])">{{ labels[key] }}</button>
           </div>
-          <div class="flex gap-2 overflow-x-auto pb-1">
+          <div v-if="!consent && !listening && !sending && !conversation" class="flex gap-2 overflow-x-auto pb-1">
             <button v-if="draft" class="chip shrink-0" :disabled="busy" @click="focusSection('[data-draft]')">Mon brouillon</button>
             <button v-for="q in questions" :key="q" class="chip shrink-0" :disabled="busy" @click="ask(q)">{{ q }}</button>
           </div>
           <div v-if="consent" class="rounded-xl bg-indigo-50 p-3 text-xs text-indigo-950">
-            <strong>Dictée en français</strong>
-            <p class="my-2">Le navigateur peut envoyer votre voix à son service de transcription. Évitez les informations confidentielles. Vous pourrez corriger le texte avant envoi.</p>
-            <button type="button" class="chip bg-white" @click="dictate">Démarrer la dictée</button>
-            <button type="button" class="ml-3 underline" @click="stopVoice">Annuler</button>
+            <strong>Voix en français · 20 secondes par question</strong>
+            <p class="my-2">SAYTU transmet la voix via Infomaniak à votre serveur Hostinger pour transcription. La dictée est modifiable. En conversation, les questions sont traitées automatiquement et les réponses sont lues à haute voix.</p>
+            <p v-if="voice" class="mb-2">Le micro se réactive après chaque réponse, jusqu’à six tours. Dites « stop » pour terminer.</p>
+            <p v-else class="mb-2">Une voix française locale est nécessaire pour la conversation.</p>
+            <button type="button" class="chip bg-white" @click="dictate(false)">Démarrer la dictée</button>
+            <button v-if="voice && !input.trim()" type="button" class="chip bg-white" @click="dictate(true)">Converser</button>
+            <button type="button" class="ml-2 underline" @click="stopVoice">Annuler</button>
           </div>
-          <p v-if="listening || hint" class="text-xs text-indigo-800" role="status">{{ listening ? 'Écoute en cours… Appuyez sur le carré pour annuler.' : hint }}</p>
-          <form class="flex gap-2" @submit.prevent="!listening && ask(input)">
+          <div v-if="listening || hint || conversation || sending" class="flex flex-wrap items-center gap-2 text-xs text-indigo-800" role="status">
+            <span>{{ hint }}</span>
+            <button v-if="listening" class="chip" @click="finish">Terminer la phrase</button>
+            <button v-if="conversation || sending || listening" class="chip text-rose-800" @click="stopVoice">Arrêter</button>
+          </div>
+          <form class="flex gap-2" @submit.prevent="!listening && !sending && !conversation && ask(input)">
             <button type="button" class="microphone" :class="{ active: listening }" :disabled="busy || input.length >= 500"
               :aria-label="listening ? 'Annuler la dictée' : 'Dicter une question'" :aria-pressed="listening" @click="microphone">
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -150,8 +157,8 @@
                 <g v-else><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></g>
               </svg>
             </button>
-            <input v-model="input" aria-label="Votre question" @input="hint = ''" :disabled="busy || listening" maxlength="500" placeholder="Posez votre question…" class="min-w-0 flex-1 rounded-xl border p-3">
-            <button class="send" :disabled="busy || listening || !input.trim()" aria-label="Poser la question">↑</button>
+            <input v-model="input" aria-label="Votre question" @input="hint = ''" :disabled="busy || listening || sending || conversation" maxlength="500" placeholder="Posez votre question…" class="min-w-0 flex-1 rounded-xl border p-3">
+            <button class="send" :disabled="busy || listening || sending || conversation || !input.trim()" aria-label="Poser la question">↑</button>
           </form>
           <div class="flex justify-between gap-2 text-xs text-slate-600">
             <button class="chip" :disabled="busy" @click="reviewQuestion(input)">Question à SAYTU AI</button>
@@ -164,6 +171,7 @@
 </template>
 
 <script setup>
+import { voiceCommand } from './voiceCommands.mjs'
 import { useAssistantVoice } from './assistantVoice.mjs'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -286,7 +294,7 @@ function show() {
   refresh()
   scrollDown()
 }
-const { consent, listening, hint, reading, voice, microphone, dictate, read, stopVoice } = useAssistantVoice(input, busy, action, review)
+const { consent, listening, hint, reading, voice, microphone, dictate, read, stopVoice, conversation, sending, finish } = useAssistantVoice(input, busy, action, review, props, ask, history)
 function clear() {
   stopVoice()
   action.value = null
@@ -342,11 +350,18 @@ function failure(e) {
   else if (status === 429) notice.value = 'Limite atteinte. Les questions locales restent disponibles.'
   else notice.value = 'Service indisponible. Réessayez dans un instant.'
 }
-async function ask(q) {
+async function ask(q, spoken=false) {
   if (!q.trim() || busy.value || review.value) return
+  if (!spoken) stopVoice()
   busy.value = true
   notice.value = ''
   try {
+    const command = voiceCommand(q, props.access)
+    if (command) {
+      append({ q, ...command })
+      input.value=''
+      return
+    }
     if (prepare(q.trim())) return
     const result = await respond(q.trim(), props.access, get, context.value)
     if (result.brief) {

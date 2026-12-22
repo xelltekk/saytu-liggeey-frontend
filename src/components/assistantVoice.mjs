@@ -1,109 +1,150 @@
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import api from '@/services/api'
+import captureUrl from './speechCapture.js?url&no-inline'
+import { normalizeVoice, pcmBlock } from './voiceCommands.mjs'
 
-export function useAssistantVoice(input, busy, action, review) {
-  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+export function useAssistantVoice(input, busy, action, review, props, ask, history) {
   const synth = window.speechSynthesis
   const listening = ref(false), consent = ref(false), hint = ref('')
   const reading = shallowRef(null), voice = shallowRef(null)
-  let session, utterance, timer
-  function voices() {
-    voice.value = synth?.getVoices().find(v => v.localService && /^fr(-|_|$)/i.test(v.lang))
+  const conversation = ref(false), sending = ref(false)
+  let session, utterance, turns = 0, nextTurn
+  const voices = () => { voice.value = synth?.getVoices().find(v => v.localService && /^fr(-|_|$)/i.test(v.lang)) }
+  function release(s) {
+    clearTimeout(s.timer)
+    s.node?.disconnect()
+    s.stream?.getTracks().forEach(t=>t.stop())
+    if (s.ctx && s.ctx.state !== 'closed') s.ctx.close().catch(()=>{})
+    s.stream = s.node = s.ctx = null
   }
-  function stopReading() {
-    if (!utterance) return
-    utterance = null
-    reading.value = null
-    synth.cancel()
-  }
-  function stopVoice() {
-    clearTimeout(timer)
-    const previous = session
+  function stopVoice(message='') {
+    clearTimeout(nextTurn)
+    const last = session
     session = null
-    listening.value = consent.value = false
-    hint.value = ''
-    previous?.abort()
-    stopReading()
+    if (last) { last.controller.abort(); release(last) }
+    if (utterance) { utterance=null; synth.cancel() }
+    reading.value = null
+    conversation.value = consent.value = listening.value = sending.value = false
+    hint.value = typeof message === 'string' ? message : ''
   }
   function microphone() {
-    if (listening.value || consent.value) return stopVoice()
+    if (listening.value || sending.value || consent.value || conversation.value) return stopVoice()
     stopVoice()
-    if (!Recognition) {
-      hint.value = 'Dictée indisponible ici. Utilisez le micro du clavier ou saisissez votre demande.'
-      return
+    if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode || !window.AudioContext) {
+      return stopVoice('Micro indisponible sur ce navigateur. Utilisez la saisie au clavier.')
     }
     consent.value = true
   }
-  function dictate() {
+  function dictate(dialog=false) {
     if (!consent.value || busy.value || action.value || review.value) return
-    stopVoice()
-    const before = input.value.trimEnd()
+    consent.value=false
+    conversation.value=dialog
+    turns=0
+    listen()
+  }
+  async function listen() {
+    if (document.hidden || busy.value || action.value || review.value) return stopVoice()
+    const s = {controller:new AbortController(), chunks:[], before:input.value.trimEnd()}
+    session=s
+    listening.value=true
+    hint.value='Autorisez le microphone…'
+    s.timer=setTimeout(()=>{ if (session===s) stopVoice('Délai dépassé. Réessayez.') },30000)
     try {
-      const rec = new Recognition()
-      session = rec
-      rec.lang = 'fr-FR'
-      rec.continuous = false
-      rec.interimResults = false
-      const finish = message => {
-        if (session !== rec) return
-        stopVoice()
-        hint.value = message
+      s.ctx = new AudioContext()
+      await s.ctx.resume()
+      if (session!==s) return
+      await s.ctx.audioWorklet.addModule(captureUrl)
+      if (session!==s) return
+      const stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}})
+      if (session!==s) return stream.getTracks().forEach(t=>t.stop())
+      s.stream=stream
+      const node=s.node=new AudioWorkletNode(s.ctx,'saytu-capture')
+      s.ctx.createMediaStreamSource(stream).connect(node)
+      node.connect(s.ctx.destination)
+      let quiet=0, voiced=0
+      hint.value='Je vous écoute…'
+      node.port.onmessage=({data})=>{
+        if (session!==s || sending.value) return
+        s.chunks.push(pcmBlock(data))
+        let energy=0
+        for (const sample of data) energy+=sample*sample
+        if (energy/data.length>0.00008) { voiced++; quiet=0 } else quiet++
+        if (s.chunks.length>=200 || (voiced>=2 && quiet>=12)) finish()
+        else if (voiced<2 && quiet>=75) stopVoice('Aucune parole détectée. Micro coupé.')
       }
-      rec.onresult = event => {
-        if (session !== rec) return
-        const words = event.results[event.resultIndex ?? 0]?.[0]?.transcript?.trim()
-        if (!words) return finish('Aucune parole reconnue. Réessayez.')
-        const text = [before, words].filter(Boolean).join(' ')
-        if (text.length > 500) return finish('Dictée trop longue. Réessayez avec une phrase plus courte.')
-        input.value = text
-        finish('Vérifiez le texte, puis appuyez sur la flèche.')
+    } catch (e) {
+      if (session===s) stopVoice(e.name==='NotAllowedError'?'Accès au micro refusé. Vérifiez les autorisations.':'Micro indisponible. Réessayez ou écrivez votre demande.')
+    }
+  }
+  async function finish() {
+    const s=session
+    if (!s || !listening.value || s.chunks.length<3) return
+    listening.value=false
+    sending.value=true
+    release(s)
+    hint.value='Transcription sur Hostinger…'
+    const module=props.access.find(k=>['dashboard','prospection','devis','factures','stock'].includes(k))
+    try {
+      const pcm=new Uint8Array(s.chunks.length*3200)
+      s.chunks.forEach((block,i)=>pcm.set(block,i*3200))
+      s.chunks=[]
+      const {data}=await api.post('/saytu-ai/transcribe',pcm.buffer,{
+        signal:s.controller.signal, timeout:30000,
+        headers:{'Content-Type':'application/octet-stream','X-Saytu-Voice':'consent','X-Saytu-Module':module},
+      })
+      if (session!==s) return
+      const words=data.text?.trim()
+      if (!words) return stopVoice('Aucune parole reconnue.')
+      const text=[s.before,words].filter(Boolean).join(' ')
+      if (text.length>500) return stopVoice('Dictée trop longue. Réessayez plus brièvement.')
+      if (!conversation.value) {
+        input.value=text
+        return stopVoice('Vérifiez le texte, puis appuyez sur la flèche.')
       }
-      rec.onerror = e => finish({
-        'not-allowed': 'Accès au micro refusé. Vérifiez les autorisations du navigateur.',
-        'service-not-allowed': 'Dictée désactivée dans ce navigateur.',
-        'audio-capture': 'Microphone indisponible.',
-        network: 'Service de dictée inaccessible. Vous pouvez écrire votre demande.',
-      }[e.error] || 'Aucune parole reconnue. Réessayez.')
-      rec.onend = () => finish('Aucune parole reconnue. Réessayez.')
-      listening.value = true
-      timer = setTimeout(() => finish('Écoute terminée. Réessayez.'), 30000)
-      rec.start()
-    } catch {
-      stopVoice()
-      hint.value = 'Impossible de démarrer la dictée. Vérifiez le micro.'
+      if (/^(stop|arrete|arreter|terminer|fin de conversation|coupe le micro)$/.test(normalizeVoice(words))) return stopVoice('Conversation terminée.')
+      const previous=history.value.at(-1)
+      s.answering=true
+      hint.value='Recherche dans SAYTU…'
+      await ask(words,true)
+      if (session!==s) return
+      const answer=history.value.at(-1)
+      if (!answer || previous===answer || action.value || review.value) return stopVoice()
+      sending.value=false
+      session=null
+      const pause=++turns>=6 || answer.draft || answer.actions?.some(a=>a?.voiceConfirm)
+      if (pause) conversation.value=false
+      hint.value=pause?'Micro coupé. Vérifiez la réponse.':'Conversation en cours'
+      speak(answer,!pause)
+    } catch(e) {
+      if (session===s) stopVoice(({422:'Parole non reconnue. Réessayez.',429:'Limite atteinte. Réessayez dans une minute.'})[e.response?.status] || 'Transcription indisponible. Utilisez le clavier.')
     }
   }
   function read(item) {
-    const same = reading.value === item
+    const same=reading.value===item
     stopVoice()
-    if (same || !voice.value) return
-    const text = [item.text, ...(item.projections || []).map(p => 'À '+p.days+' jours, '+p.amount),
-      item.warning, item.plan].filter(Boolean).join('. ')
-    const speech = new SpeechSynthesisUtterance(text.replace(/FCFA/g, 'francs CFA'))
-    speech.voice = voice.value
-    speech.lang = voice.value.lang
-    reading.value = item
-    utterance = speech
-    speech.onend = speech.onerror = event => {
-      if (utterance !== speech) return
-      utterance = null
-      reading.value = null
-      if (event.type === 'error') hint.value = 'Lecture indisponible sur cet appareil.'
+    if (!same) speak(item,false)
+  }
+  function speak(item,again) {
+    if (!voice.value || document.hidden) return stopVoice()
+    const text=[item.text,...(item.projections || []).map(p=>'À '+p.days+' jours, '+p.amount),item.warning,item.plan].filter(Boolean).join('. ')
+    const speech=new SpeechSynthesisUtterance(text.replace(/FCFA/g,'francs CFA'))
+    speech.voice=voice.value
+    speech.lang=voice.value.lang
+    reading.value=item
+    utterance=speech
+    speech.onend=speech.onerror=event=>{
+      if (utterance!==speech) return
+      utterance=null
+      reading.value=null
+      if (event.type==='error') return stopVoice('Lecture interrompue. Micro coupé.')
+      if (again && conversation.value) nextTurn=setTimeout(listen,450)
     }
     synth.speak(speech)
   }
   function hide() { if (document.hidden) stopVoice() }
-  watch([busy, action, review], stopVoice, {flush:'sync'})
-  onMounted(() => {
-    voices()
-    synth?.addEventListener('voiceschanged', voices)
-    document.addEventListener('visibilitychange', hide)
-    window.addEventListener('pagehide', stopVoice)
-  })
-  onBeforeUnmount(() => {
-    stopVoice()
-    synth?.removeEventListener('voiceschanged', voices)
-    document.removeEventListener('visibilitychange', hide)
-    window.removeEventListener('pagehide', stopVoice)
-  })
-  return { consent, listening, hint, reading, voice, microphone, dictate, read, stopVoice }
+  watch([action,review],()=>stopVoice(),{flush:'sync'})
+  watch(busy,v=>{ if (v && !session?.answering) stopVoice() },{flush:'sync'})
+  onMounted(()=>{ voices(); synth?.addEventListener('voiceschanged',voices); document.addEventListener('visibilitychange',hide); window.addEventListener('pagehide',stopVoice) })
+  onBeforeUnmount(()=>{ stopVoice(); synth?.removeEventListener('voiceschanged',voices); document.removeEventListener('visibilitychange',hide); window.removeEventListener('pagehide',stopVoice) })
+  return {consent,listening,hint,reading,voice,microphone,dictate,read,stopVoice,conversation,sending,finish}
 }
