@@ -126,7 +126,7 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
   }
   function speak(item,again) {
     if (!voice.value || document.hidden) return stopVoice()
-    const text=[item.text,...(item.projections || []).map(p=>'À '+p.days+' jours, '+p.amount),item.warning,item.plan].filter(Boolean).join('. ')
+    const text=[item.spoken || item.text,...(item.projections || []).map(p=>'À '+p.days+' jours, '+p.amount),item.warning,item.plan].filter(Boolean).join('. ')
     const speech=new SpeechSynthesisUtterance(text.replace(/FCFA/g,'francs CFA'))
     speech.voice=voice.value
     speech.lang=voice.value.lang
@@ -137,7 +137,7 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
       utterance=null
       reading.value=null
       if (event.type==='error') return stopVoice('Lecture interrompue. Micro coupé.')
-      if (again && conversation.value) nextTurn=setTimeout(listen,450)
+      if (again && conversation.value) nextTurn=setTimeout(listen,300)
     }
     synth.speak(speech)
   }

@@ -1,6 +1,6 @@
 <template>
   <button v-if="home && brief" class="brief" @click="showBrief">
-    <strong>✦ SAYTU AI 3.0</strong>
+    <strong>✦ SAYTU AI 4.0</strong>
     <span>{{ displayName }} · {{ brief.items[0]?.urgent ? brief.items[0].title : brief.text }}</span>
     <strong class="ml-auto">Mon briefing →</strong>
   </button>
@@ -16,7 +16,7 @@
     <dialog ref="panel" @close="stopVoice" @cancel="stopVoice" aria-labelledby="saytu-title" @click.self="panel.close()">
       <section class="wrap">
         <header class="flex items-center justify-between p-5">
-          <div><h2 id="saytu-title" class="text-lg font-bold">✦ SAYTU AI 3.0</h2>
+          <div><h2 id="saytu-title" class="text-lg font-bold">✦ SAYTU AI 4.0</h2>
             <p class="text-xs">Mémoire de cet onglet · {{ displayName }}</p></div>
           <button aria-label="Fermer" class="p-2 text-xl" @click="panel.close()">×</button>
         </header>
@@ -24,7 +24,7 @@
           <template v-if="!action">
           <div v-if="!history.length && !review" class="card">
             <strong>Bonjour {{ displayName }}</strong>
-            <p class="mt-1">Essayez « Ouvre les factures » ou « Prépare un paiement ». Utilisez le micro pour dicter ou converser. La discussion est effacée au rechargement ou à la déconnexion.</p>
+            <p class="mt-1">Essayez « Comment encaisser une facture ? » ou « Quel est mon CA du mois ? ». Utilisez le micro pour dicter ou converser. La discussion est effacée au rechargement ou à la déconnexion.</p>
           </div>
           <div v-if="brief && (!history.length || briefingOpen) && !review" class="card" data-brief>
             <div class="flex items-center justify-between">
@@ -45,6 +45,10 @@
             <div class="card">
               <p class="mb-1 text-xs font-semibold text-indigo-700">{{ item.source || 'SAYTU LIGGEEY' }}</p>
               <p>{{ item.text }}</p>
+              <div v-if="item.passage && !review" class="mt-3 flex flex-wrap gap-2">
+                <button v-for="link in item.related" :key="link.q" class="chip" :disabled="busy || conversation" @click="ask(link.q, false, item.context)">{{ link.label }} →</button>
+                <button v-if="citationPrompt(item.passage, props.access)" class="chip" :disabled="busy || conversation" @click="reviewQuestion(citationPrompt(item.passage, props.access), item.passage)">Repérer une étape avec l’IA</button>
+              </div>
               <button v-if="voice && !review" type="button" class="chip mt-2" :disabled="busy || listening || sending || conversation" @click="read(item)">
                 {{ reading === item ? 'Arrêter la lecture' : 'Écouter la réponse' }}
               </button>
@@ -75,9 +79,9 @@
             </div>
           </div>
           <form v-if="review" class="card" @submit.prevent="askGemini">
-            <label for="general-question" class="font-semibold">Question générale à SAYTU AI</label>
-            <p class="my-2 text-xs">Seule ta question sera transmise à SAYTU AI sur Hostinger. Si sa réponse est indisponible ou inutilisable, Gemini prendra le relais. Google pourra alors utiliser ta question pour améliorer ses services. Retirez les noms, coordonnées, chiffres internes et toute information confidentielle. Aucun dossier ni historique ne sera joint.</p>
-            <textarea id="general-question" v-model="general" required minlength="5" maxlength="500" rows="3" class="w-full rounded-lg border p-2" :disabled="busy" />
+            <label for="general-question" class="font-semibold">{{ selectedPassage ? 'Extrait du guide à transmettre' : 'Question générale à SAYTU AI' }}</label>
+            <p class="my-2 text-xs">Seul le texte ci-dessous sera transmis à SAYTU AI sur Hostinger. Si sa réponse est indisponible ou inutilisable, Gemini prendra le relais. Google pourra alors utiliser ce texte pour améliorer ses services. Retirez les noms, coordonnées, chiffres internes et toute information confidentielle. Aucun dossier ni historique ne sera joint.</p>
+            <textarea id="general-question" v-model="general" :readonly="!!selectedPassage" required minlength="5" maxlength="500" rows="3" class="w-full rounded-lg border p-2" :disabled="busy" />
             <div class="mt-2 flex flex-wrap gap-2">
               <button class="chip bg-indigo-50" :disabled="busy || general.trim().length < 5">Envoyer à SAYTU AI</button>
               <button type="button" class="chip" :disabled="busy" @click="review=false; general=''">Annuler</button>
@@ -171,6 +175,7 @@
 </template>
 
 <script setup>
+import { knowledge, citationPrompt, citation } from './assistantKnowledge.mjs'
 import { voiceCommand } from './voiceCommands.mjs'
 import { useAssistantVoice } from './assistantVoice.mjs'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -300,6 +305,7 @@ function clear() {
   action.value = null
   context.value = null
   history.value = []
+  selectedPassage.value = ''
   general.value = reference.value = input.value = notice.value = draftText.value = variant.value = ''
   draft.value = review.value = false
 }
@@ -334,7 +340,9 @@ function act(action) {
     router.push(action.to)
   } else if (action.kind) openDraft(action.kind, action.reference)
 }
-function reviewQuestion(text) {
+const selectedPassage = ref('')
+function reviewQuestion(text, passage='') {
+  selectedPassage.value = passage
   general.value = text
   input.value = notice.value = ''
   review.value = true
@@ -350,7 +358,7 @@ function failure(e) {
   else if (status === 429) notice.value = 'Limite atteinte. Les questions locales restent disponibles.'
   else notice.value = 'Service indisponible. Réessayez dans un instant.'
 }
-async function ask(q, spoken=false) {
+async function ask(q, spoken=false, previous=context.value) {
   if (!q.trim() || busy.value || review.value) return
   if (!spoken) stopVoice()
   busy.value = true
@@ -360,6 +368,12 @@ async function ask(q, spoken=false) {
     if (command) {
       append({ q, ...command })
       input.value=''
+      return
+    }
+    const help = knowledge(q, props.access, previous)
+    if (help) {
+      append({ q, ...help })
+      input.value = ''
       return
     }
     if (prepare(q.trim())) return
@@ -383,7 +397,13 @@ async function askGemini() {
   try {
     const question = general.value.trim()
     const { data } = await api.post('/saytu-ai/question', { module:props.access[0]==='cashForecast'?'dashboard':props.access[0], question, consent:true, engine:'saytu3' })
-    append({ q:question, text:data.text, source:engineLabel(data)+' · Conseil général à vérifier' })
+    const id = selectedPassage.value
+    if (id) {
+      const line = citation(id, data.text, props.access)
+      append({ q:'Étape du guide', text:line || 'Aucune citation vérifiable. Suivez la procédure complète ci-dessus.',
+        source:engineLabel(data)+' · Guide SAYTU', context:{kind:'knowledge',id} })
+    } else append({ q:question, text:data.text, source:engineLabel(data)+' · Conseil général à vérifier' })
+    selectedPassage.value = ''
     general.value = ''
     review.value = false
   } catch (e) { failure(e); scrollDown() }
