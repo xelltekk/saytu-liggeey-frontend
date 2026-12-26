@@ -44,8 +44,22 @@
             <div class="question">{{ item.q }}</div>
             <div class="card">
               <p class="mb-1 text-xs font-semibold text-indigo-700">{{ item.source || 'SAYTU LIGGEEY' }}</p>
+              <div v-if="item.walk" class="mb-3">
+                <div class="flex items-center justify-between text-sm font-semibold text-teal-800">
+                  <span>{{ item.walk.label }}</span><span>Lecture guidée</span>
+                </div>
+                <progress class="w-full h-2 accent-teal-700" :value="item.walk.step+1" :max="item.walk.total" :aria-label="item.walk.label"></progress>
+                <p v-if="item.walk.note" class="mt-2 text-xs text-slate-600">{{ item.walk.note }}</p>
+              </div>
               <p>{{ item.text }}</p>
+              <div v-if="item.walk && !review" class="mt-3">
+                <p class="mb-2 text-xs text-slate-600">{{ item.walk.last ? 'Fin du guide. Aucune opération exécutée.' : 'Vous pouvez dire « suivante » ou « répète ». Aucune opération exécutée.' }}</p>
+                <div v-if="i===history.length-1" class="flex flex-wrap gap-2">
+                  <button type="button" v-for="command in item.walk.controls" :key="command" class="chip" :disabled="busy || conversation || listening || sending" @click="ask(command, false, item.context)">{{ command }}</button>
+                </div>
+              </div>
               <div v-if="item.passage && !review" class="mt-3 flex flex-wrap gap-2">
+                <button v-if="item.canWalk" type="button" class="chip bg-teal-50" :disabled="busy || conversation || listening || sending" @click="ask('Pas à pas', false, item.context)">Pas à pas</button>
                 <button v-for="link in item.related" :key="link.q" class="chip" :disabled="busy || conversation" @click="ask(link.q, false, item.context)">{{ link.label }} →</button>
                 <button v-if="citationPrompt(item.passage, props.access)" class="chip" :disabled="busy || conversation" @click="reviewQuestion(citationPrompt(item.passage, props.access), item.passage)">Repérer une étape avec l’IA</button>
               </div>

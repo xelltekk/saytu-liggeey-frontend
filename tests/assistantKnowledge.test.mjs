@@ -1,7 +1,33 @@
+import {documents} from '../src/components/saytuGuide.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {knowledge, citationPrompt, citation, localStep} from '../src/components/assistantKnowledge.mjs'
 import {respond} from '../src/components/assistantCopilot.mjs'
+test('le guide parlé reste borné et conserve ses conditions',()=>{
+  const all=[...rights,'rh','tresorerie-comptes','compta/grand-livre','agenda']
+  for(const doc of documents){
+    const guide=knowledge('Guide '+doc.title,all)
+    assert.equal(guide?.passage,doc.id)
+    if(!guide.canWalk)continue
+    let response=knowledge('Pas à pas',all,guide.context)
+    assert.equal(response.walk.step,0)
+    assert.equal(knowledge('Précédente',all,response.context).walk.step,0)
+    assert.equal(knowledge('Répète',all,response.context).text,response.text)
+    for(let n=1;n<response.walk.total;n++){
+      response=knowledge('Étape suivante',all,response.context)
+      assert.equal(response.walk.step,n)
+      assert.ok(doc.text.includes(response.text))
+    }
+    assert.equal(knowledge('Suivante',all,response.context).text,response.text)
+    assert.equal(knowledge('Guide complet',all,response.context).text,doc.text)
+    assert.equal(knowledge('Précédente',all,response.context).walk.step,response.walk.step-1)
+    assert.equal(knowledge('Suivante',[],response.context),undefined)
+  }
+  assert.equal(knowledge('Suivante',all,null),undefined)
+  const ctx=knowledge('Comment créer un devis ?',rights).context
+  assert.equal(knowledge('CA du mois',rights,ctx),undefined)
+  assert.equal(knowledge('Valide',rights,ctx),undefined)
+})
 const rights='dashboard achats fournisseurs-reglements produits stock clients caisse devis factures'.split(' ')
 test('procédures sensibles et lecture orale',()=>{
   for(const [q,id,match] of [

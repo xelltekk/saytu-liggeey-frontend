@@ -76,11 +76,52 @@ const follow={
   order:{'et la reception':'receive'},receive:{'et la facture':'bill'},bill:{'et le controle':'check'},
   reorder:{'et la quantite':'quantity','et le delai':'coverage'}
 }
+const stepPattern=/^\d+\.\s+/
+const procedures=new Map()
+for (const document of documents){
+  const lines=document.text.split('\n').filter(Boolean)
+  const steps=lines.filter(line=>stepPattern.test(line)).map(line=>line.replace(stepPattern,''))
+  if(steps.length>1)procedures.set(document.id,{steps,note:lines.filter(line=>!stepPattern.test(line)).join(' ')})
+}
+
+// Ce mode ne manipule que l’index de lecture. Aucune mutation métier.
+function walk(id,q,context,access){
+  const guide=procedures.get(id)
+  if(!guide||!allowed(id,access))return
+  const {steps,note}=guide
+  const current=context?.step
+  const start=/^(pas a pas|guide moi|commencer le guide|premiere etape|recommencer le guide)$/.test(q)
+  const next=/^(etape suivante|la suivante|suivant|suivante|continue|la suite|et apres)$/.test(q)
+  const back=/^(etape precedente|la precedente|precedent|precedente|reviens en arriere)$/.test(q)
+  const repeat=/^(repete|repeter|encore|repete cette etape)$/.test(q)
+  if(!start&&!next&&!back&&!repeat)return
+  if(!start&&current===undefined&&!next)return
+  const step=start||current===undefined?0:Math.max(0,Math.min(steps.length-1,current+Number(next)-Number(back)))
+  const last=step===steps.length-1
+  const title=byId.get(id).title
+  const source='Guide SAYTU · '+title
+  const label='Étape '+(step+1)+' sur '+steps.length
+  const text=steps[step]
+  const controls=[]
+  if(step>0)controls.push('Précédente')
+  controls.push('Répète')
+  if(!last)controls.push('Suivante')
+  controls.push('Guide complet')
+  return {source,text,spoken:label+'. '+text+(step===0&&note?' '+note:'')+(last?' Fin du guide. Aucune opération exécutée.':''),
+    context:{kind:'knowledge',id,step},walk:{label,step,total:steps.length,controls,note,last},actions:navigation(id),
+    explanation:'Guide de démarrage, ligne '+byId.get(id).line+'. Les étapes sont à effectuer dans le module.'}
+}
+
 export function knowledge(question,access,context){
   if(!question||question.length>500||/[@\d]|https?:/i.test(question))return
   const q=normalizeVoice(question).replace(/^(saytu |s il te plait |dis moi )/,'').replace(/ s il te plait$/,'')
   const prev=context?.kind==='knowledge' && allowed(context.id,access)?context.id:null
+  if(prev){
+    const instruction=walk(prev,q,context,access)
+    if(instruction)return instruction
+  }
   let id=prev && Object.hasOwn(follow[prev]||{},q)?follow[prev][q]:null
+  if(prev&&['guide complet','affiche le guide complet','toutes les etapes'].includes(q))id=prev
   const heading=q.replace(/^(?:guide |aide |comment |explique |procedure |comment faire un |comment faire une )/,'')
   if (!id && (heading!==q || ['transfert','reservations','tresorerie','agenda','quantite a commander'].includes(q))) {
     id=headings.get(heading)
@@ -96,7 +137,7 @@ export function knowledge(question,access,context){
   const spoken = d.text.replace(/^\d+\.\s*/gm,'').replace(/\s*>\s*/g,', puis ').replace(/\n+/g,' ').replace(/\s+/g,' ')
   return {text:d.text,spoken,source:(d.line?'Guide SAYTU 2.0':'Règle SAYTU')+' · '+d.title,context:{kind:'knowledge',id},
     explanation:d.line?'Guide de démarrage, ligne '+d.line+'. Procédure générale, sans consultation de dossier.':'Règle de calcul de SAYTU. Aucun montant de votre entreprise n’est transmis.',
-    passage:id,actions:navigation(id),related:related(id,access)}
+    passage:id,canWalk:procedures.has(id),actions:navigation(id),related:related(id,access)}
 }
 
 function related(id,access){
