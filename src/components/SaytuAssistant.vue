@@ -175,7 +175,7 @@
 </template>
 
 <script setup>
-import { knowledge, citationPrompt, citation } from './assistantKnowledge.mjs'
+import { knowledge, citationPrompt, citation, localStep } from './assistantKnowledge.mjs'
 import { voiceCommand } from './voiceCommands.mjs'
 import { useAssistantVoice } from './assistantVoice.mjs'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -400,8 +400,9 @@ async function askGemini() {
     const id = selectedPassage.value
     if (id) {
       const line = citation(id, data.text, props.access)
-      append({ q:'Étape du guide', text:line || 'Aucune citation vérifiable. Suivez la procédure complète ci-dessus.',
-        source:engineLabel(data)+' · Guide SAYTU', context:{kind:'knowledge',id} })
+      const fallback = localStep(id, props.access)
+      append({ q:'Étape du guide', text:line || fallback || 'Aucune citation vérifiable. Suivez la procédure complète ci-dessus.',
+        source:line ? engineLabel(data)+' · Guide SAYTU' : 'Guide SAYTU · Sélection locale', context:{kind:'knowledge',id} })
     } else append({ q:question, text:data.text, source:engineLabel(data)+' · Conseil général à vérifier' })
     selectedPassage.value = ''
     general.value = ''

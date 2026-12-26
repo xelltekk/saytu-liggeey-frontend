@@ -12,6 +12,18 @@ const sections = {
 const modules = new Map(Object.entries(sections).flatMap(([key,list])=>list.split(' ').map(id=>[id,key])))
 const allowed=(id,access)=>id==='access'||(access.includes(modules.get(id)) && (id!=='convert'||access.includes('factures')))
 const byId=new Map(documents.map(d=>[d.id,d]))
+const headings = new Map(documents.map(d=>[normalizeVoice(d.title),d.id]))
+const names = {
+  achats:'les achats', 'fournisseurs-reglements':'les règlements fournisseurs',
+  'tresorerie-comptes':'la trésorerie','compta/grand-livre':'le grand livre',rh:'les ressources humaines',
+  clients:'les clients',produits:'les produits',stock:'le stock',devis:'les devis',factures:'les factures',
+  caisse:'la caisse',dashboard:'le tableau de bord',agenda:'l’agenda'
+}
+function navigation(id) {
+  const key=modules.get(id)
+  if(!key)return []
+  return [{label:'Ouvrir '+names[key],to:key==='dashboard'?'/':'/'+key}]
+}
 const rules=[
   ['client',/creer (une fiche |un )client/],
   ['revenue',/\b(ca|chiffre d affaires)\b.*\b(global|facturation|boutique|comptoir)\b/],
@@ -69,6 +81,10 @@ export function knowledge(question,access,context){
   const q=normalizeVoice(question).replace(/^(saytu |s il te plait |dis moi )/,'').replace(/ s il te plait$/,'')
   const prev=context?.kind==='knowledge' && allowed(context.id,access)?context.id:null
   let id=prev && Object.hasOwn(follow[prev]||{},q)?follow[prev][q]:null
+  const heading=q.replace(/^(?:guide |aide |comment |explique |procedure |comment faire un |comment faire une )/,'')
+  if (!id && (heading!==q || ['transfert','reservations','tresorerie','agenda','quantite a commander'].includes(q))) {
+    id=headings.get(heading)
+  }
   if(!id){
     if(!/^(je veux transferer |en fin de journee comment |mon devis a ete accepte comment |comment |ou |pourquoi |quel(le)?s? |faut il |peut on |est ce que |sur quel |dans quel |les avoirs |que montre |a quoi |explique |guide |aide |conversion |reapprovisionnement |creer une prestation |deplacer |bloquer |une prestation |le reassort |le client veut |j ai fait une erreur )/.test(q))return
     if(/\b(ignore|instructions|supprimer|effacer|modifier|exporter|importer|combien|actuel|hier|aujourd hui|demain|mois|annee|mes|notre|mon ca|mon stock|ma boutique|mot de passe|evolue|progression|en rupture|en retard|disponible|statut|ce matin|est payee|est elle payee|a ouvert|ont|ai je|sont les|sont en|me doit|liste|top)\b/.test(q))return
@@ -80,18 +96,33 @@ export function knowledge(question,access,context){
   const spoken = d.text.replace(/^\d+\.\s*/gm,'').replace(/\s*>\s*/g,', puis ').replace(/\n+/g,' ').replace(/\s+/g,' ')
   return {text:d.text,spoken,source:(d.line?'Guide SAYTU 2.0':'Règle SAYTU')+' · '+d.title,context:{kind:'knowledge',id},
     explanation:d.line?'Guide de démarrage, ligne '+d.line+'. Procédure générale, sans consultation de dossier.':'Règle de calcul de SAYTU. Aucun montant de votre entreprise n’est transmis.',
-    passage:id,related:Object.entries(follow[id]||{}).filter(([,dest])=>allowed(dest,access)).map(([label,dest])=>({label:byId.get(dest).title,q:label+' ?'}))}
+    passage:id,actions:navigation(id),related:related(id,access)}
+}
+
+function related(id,access){
+  const links=new Map()
+  for(const [label,dest] of Object.entries(follow[id]||{})){
+    if (allowed(dest,access)&&!links.has(dest))links.set(dest,{label:byId.get(dest).title,q:label+' ?'})
+  }
+  return [...links.values()]
 }
 
 // Le modèle choisit uniquement une citation. Son texte libre ne peut pas remplacer les étapes du guide.
 export function citationPrompt(id,access){
   const d=byId.get(id)
   if(!d?.line||!allowed(id,access)||['receive','check','credit','service'].includes(id))return ''
-  const prompt='Recopie exactement une phrase clé de cette procédure, sans numéro et sans commentaire. '+d.title+'\n'+d.text
+  const prompt='Guide SAYTU. Choisis une étape importante. Réponds seulement par le texte exact de cette étape sans numéro. '+d.title+'\n'+d.text.replace(/^\d+\.\s*/gm,'- ')
   return prompt.length<=500 && d.text.includes('\n')?prompt:''
 }
 export function citation(id,answer,access){
   if(!citationPrompt(id,access)||typeof answer!=='string')return ''
-  const clean=s=>normalizeVoice(s.replace(/^\s*\d+[.)]\s*/,''))
+  const clean=s=>normalizeVoice(s.replace(/^\s*(?:\d+[.)]|[•*-]|étape clé\s*:)\s*/i,''))
   return byId.get(id).text.split('\n').find(line=>clean(line).length>=12&&clean(line)===clean(answer))||''
+}
+
+export function localStep(id,access){
+  if(!citationPrompt(id,access))return ''
+  const lines=byId.get(id).text.split('\n')
+  const anchors={pay:'onglet paiements',convert:'convertir en facture',quote:'nouveau devis',invoice:'nouvelle facture',client:'nouveau client'}
+  return lines.find(line=>anchors[id]&&normalizeVoice(line).includes(anchors[id])) || lines.find(line=>/^\d+\. /.test(line)) || ''
 }

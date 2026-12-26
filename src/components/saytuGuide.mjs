@@ -37,7 +37,7 @@ export const documents = [
   },
   {
     "id": "rate",
-    "title": "Evaluation fournisseur",
+    "title": "Évaluation fournisseur",
     "keywords": "noter qualité fournisseur",
     "text": "Après réception complète, notez le fournisseur sur:\n\n- qualité;\n- delai;\n- prix;\n- service.\n\nCette evaluation aide a choisir les fournisseurs fiables.",
     "line": 766
@@ -53,7 +53,7 @@ export const documents = [
     "id": "check",
     "title": "Contrôler une facture fournisseur",
     "keywords": "contrôle litigieuse paiement bloquée",
-    "text": "Avant paiement, une facture peut être:\n\n- A contrôler;\n- Bon a payer;\n- Bloquée.\n\nCe contrôle évite de payer une facture litigieuse ou incomplète.",
+    "text": "Avant paiement, une facture peut être:\n\n- À contrôler;\n- Bon à payer;\n- Bloquée.\n\nCe contrôle évite de payer une facture litigieuse ou incomplète.",
     "line": 791
   },
   {
@@ -170,7 +170,7 @@ export const documents = [
   },
   {
     "id": "reserve",
-    "title": "Reservations",
+    "title": "Réservations",
     "keywords": "bloquer réserver disponibilité marchandise",
     "text": "Les reservations permettent de bloquer du stock pour un devis, une commande ou une vente prevue. Cela evite de vendre deux fois la meme disponibilite.",
     "line": 475
@@ -200,7 +200,7 @@ export const documents = [
     "id": "pay",
     "title": "Encaisser une facture",
     "keywords": "règlement paiement facture reçu",
-    "text": "1. Ouvrir la facture.\n2. Aller dans l'onglet Paiements.\n3. Saisir le montant encaisse.\n4. Choisir le mode de paiement.\n5. Ajouter référence, date et note si besoin.\n6. Enregistrer paiement.\n7. Télécharger le reçu PDF si nécessaire.",
+    "text": "1. Ouvrir la facture.\n2. Aller dans l'onglet Paiements.\n3. Saisir le montant encaissé.\n4. Choisir le mode de paiement.\n5. Ajouter référence, date et note si besoin.\n6. Enregistrer paiement.\n7. Télécharger le reçu PDF si nécessaire.",
     "line": 583
   },
   {
