@@ -203,6 +203,7 @@ import { useAssistantTransfer } from './assistantTransfer'
 import { labels, canPrepare, parseAction } from './assistantActions.mjs'
 import { watchPrompts, summary } from './assistantWatch.mjs'
 import { forecastPrompts } from './assistantForecast.mjs'
+import { localAnswer } from './assistantLanguage.mjs'
 import { briefing, prompts, respond } from './assistantCopilot.mjs'
 
 const engineLabel = data => data.engine === 'qwen3' ? 'SAYTU AI · Qwen3' : 'Gemini'
@@ -359,7 +360,8 @@ function act(action) {
 const selectedPassage = ref('')
 function reviewQuestion(text, passage='') {
   selectedPassage.value = passage
-  general.value = text
+  const short = 'Réponds en trois phrases courtes. '
+  general.value = !passage && text.trim().length >= 5 && short.length + text.length <= 500 ? short + text : text
   input.value = notice.value = ''
   review.value = true
   scrollDown()
@@ -386,7 +388,7 @@ async function ask(q, spoken=false, previous=context.value) {
       input.value=''
       return
     }
-    const help = knowledge(q, props.access, previous)
+    const help = await localAnswer(q, props.access, get) || knowledge(q, props.access, previous)
     if (help) {
       append({ q, ...help })
       input.value = ''

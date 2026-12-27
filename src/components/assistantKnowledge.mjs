@@ -33,7 +33,7 @@ const rules=[
   ['quantity',/calcul.*quantite (a commander|recommandee)/],
   ['check',/control.*facture.*fournisseur|facture.*fournisseur.*(control|bloqu|litig)/],
   ['receive',/reception.*fournisseur|receptionner.*commande/],
-  ['split',/fractionn|especes?.*wave|wave.*especes?|deux moyens de paiement/],
+  ['split',/fractionn|especes?.*(?:wave|orange money)|(?:wave|orange money).*especes?|deux moyens de paiement/],
   ['credit',/(corrig|rectifi|annul|erreur|avoir ).*facture|facture.*(corrig|annul|rectifi|avoir\b)/],
   ['convert',/devis.*(convert|transform|factur)|(?:convert|transform).*devis|conversion depuis devis/],
   ['pay',/encaisser.*facture|recu.*(paiement|pdf|reglement)|paiement.*facture client/],
@@ -114,7 +114,11 @@ function walk(id,q,context,access){
 
 export function knowledge(question,access,context){
   if(!question||question.length>500||/[@\d]|https?:/i.test(question))return
-  const q=normalizeVoice(question).replace(/^(saytu |s il te plait |dis moi )/,'').replace(/ s il te plait$/,'')
+  const q=normalizeVoice(question)
+    .replace(/^(?:(?:salam(?: al(?:ey|ay)koum)?|bonjour|bonsoir|saytu|s il te plait|dis moi|stp|svp) )+/,'')
+    .replace(/(?: (?:s il te plait|stp|svp|nak|rek|merci))+$/,'')
+    .replace(/^(?:je fais comment pour|comment je fais pour|je fais comment|c est ou pour) /,'comment ')
+    .replace(/\b(?:cash|liquide)\b/g,'especes')
   const prev=context?.kind==='knowledge' && allowed(context.id,access)?context.id:null
   if(prev && /^(etape cle|point cle|en bref|resume|resume moi|l essentiel)$/.test(q)){
     const step=localStep(prev,access)
@@ -157,7 +161,7 @@ function related(id,access){
 export function citationPrompt(id,access){
   const d=byId.get(id)
   if(!d?.line||!allowed(id,access)||['receive','check','credit','service'].includes(id))return ''
-  const prompt='Guide SAYTU. Choisis une étape importante. Réponds seulement par le texte exact de cette étape sans numéro. '+d.title+'\n'+d.text.replace(/^\d+\.\s*/gm,'- ')
+  const prompt='Recopie une seule étape clé sans numéro. '+d.title+'\n'+d.text.replace(/^\d+\.\s*/gm,'- ')
   return prompt.length<=500 && d.text.includes('\n')?prompt:''
 }
 export function citation(id,answer,access){
