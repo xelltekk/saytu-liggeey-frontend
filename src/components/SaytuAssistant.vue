@@ -96,7 +96,12 @@
           <form v-if="review" class="card" @submit.prevent="askGemini">
             <label for="general-question" class="font-semibold">{{ selectedPassage ? 'Extrait du guide à transmettre' : 'Question générale à SAYTU AI' }}</label>
             <p class="my-2 text-xs">Seul le texte ci-dessous sera transmis à SAYTU AI sur Hostinger. Si sa réponse est indisponible ou inutilisable, Gemini prendra le relais. Google pourra alors utiliser ce texte pour améliorer ses services. Retirez les noms, coordonnées, chiffres internes et toute information confidentielle. Aucun dossier ni historique ne sera joint.</p>
-            <textarea id="general-question" v-model="general" :readonly="!!selectedPassage" required minlength="5" maxlength="500" rows="3" class="w-full rounded-lg border p-2" :disabled="busy" />
+            <label v-if="!selectedPassage" class="flex items-center gap-2 mb-2 text-xs">
+              <input v-model="express" type="checkbox" :disabled="busy || (!express && general.trim().length + expressPrompt.length > 500)">
+              Réponse express · une action concrète en une phrase
+            </label>
+            <p v-if="express && !selectedPassage" class="mb-1 text-sm">{{ expressPrompt }}</p>
+            <textarea id="general-question" v-model="general" :readonly="!!selectedPassage" required minlength="5" :maxlength="express ? 500 - expressPrompt.length : 500" rows="3" class="w-full rounded-lg border p-2" :disabled="busy" />
             <div class="mt-2 flex flex-wrap gap-2">
               <button class="chip bg-indigo-50" :disabled="busy || general.trim().length < 5">Envoyer à SAYTU AI</button>
               <button type="button" class="chip" :disabled="busy" @click="review=false; general=''">Annuler</button>
@@ -358,10 +363,13 @@ function act(action) {
   } else if (action.kind) openDraft(action.kind, action.reference)
 }
 const selectedPassage = ref('')
+const express = ref(false)
+const expressPrompt = 'En une phrase de vingt-cinq mots maximum, donne une action concrète. '
 function reviewQuestion(text, passage='') {
   selectedPassage.value = passage
-  const short = 'Réponds en trois phrases courtes. '
-  general.value = !passage && text.trim().length >= 5 && short.length + text.length <= 500 ? short + text : text
+  general.value = text
+  express.value = !passage && text.length + expressPrompt.length <= 500 &&
+    /^(comment|que faire|quel conseil)\b/i.test(text) && !/\b(et|ou|plusieurs|liste|étapes|détail|compare|analyse|plan|stratégie)\b|[,;]/i.test(text)
   input.value = notice.value = ''
   review.value = true
   scrollDown()
@@ -414,7 +422,9 @@ async function askGemini() {
   notice.value = ''
   try {
     const question = general.value.trim()
-    const { data } = await api.post('/saytu-ai/question', { module:props.access[0]==='cashForecast'?'dashboard':props.access[0], question, consent:true, engine:'saytu3' })
+    const prompt = express.value && !selectedPassage.value ? expressPrompt + question : question
+    if (prompt.length > 500) { notice.value = 'Raccourcissez la question ou désactivez la réponse express.'; return }
+    const { data } = await api.post('/saytu-ai/question', { module:props.access[0]==='cashForecast'?'dashboard':props.access[0], question:prompt, consent:true, engine:'saytu3' })
     const id = selectedPassage.value
     if (id) {
       const line = citation(id, data.text, props.access)
