@@ -116,6 +116,11 @@ export function knowledge(question,access,context){
   if(!question||question.length>500||/[@\d]|https?:/i.test(question))return
   const q=normalizeVoice(question).replace(/^(saytu |s il te plait |dis moi )/,'').replace(/ s il te plait$/,'')
   const prev=context?.kind==='knowledge' && allowed(context.id,access)?context.id:null
+  if(prev && /^(etape cle|point cle|en bref|resume|resume moi|l essentiel)$/.test(q)){
+    const step=localStep(prev,access)
+    if(step)return {text:step,source:'Guide SAYTU · '+byId.get(prev).title+' · Sélection locale',
+      context:{kind:'knowledge',id:prev},actions:navigation(prev)}
+  }
   if(prev){
     const instruction=walk(prev,q,context,access)
     if(instruction)return instruction
@@ -166,4 +171,17 @@ export function localStep(id,access){
   const lines=byId.get(id).text.split('\n')
   const anchors={pay:'onglet paiements',convert:'convertir en facture',quote:'nouveau devis',invoice:'nouvelle facture',client:'nouveau client'}
   return lines.find(line=>anchors[id]&&normalizeVoice(line).includes(anchors[id])) || lines.find(line=>/^\d+\. /.test(line)) || ''
+}
+
+// Deduplicate concurrent reads only within one mounted assistant. Never reuse a completed result.
+export function sharedReads(fetchData){
+  const pending=new Map()
+  return (url,params)=>{
+    const key=JSON.stringify([url,params])
+    if(!pending.has(key)){
+      const request=Promise.resolve().then(()=>fetchData(url,params)).finally(()=>pending.delete(key))
+      pending.set(key,request)
+    }
+    return pending.get(key)
+  }
 }

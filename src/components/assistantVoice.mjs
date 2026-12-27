@@ -1,9 +1,11 @@
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import api from '@/services/api'
 import captureUrl from './speechCapture.js?url&no-inline'
-import { normalizeVoice, pcmBlock } from './voiceCommands.mjs'
+import { speechBuffer, voiceText } from './assistantAudio.mjs'
+import { normalizeVoice } from './voiceCommands.mjs'
 
 export function useAssistantVoice(input, busy, action, review, props, ask, history) {
+  const longPauses = ref(false)
   const synth = window.speechSynthesis
   const listening = ref(false), consent = ref(false), hint = ref('')
   const reading = shallowRef(null), voice = shallowRef(null)
@@ -44,7 +46,7 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
   }
   async function listen() {
     if (document.hidden || busy.value || action.value || review.value) return stopVoice()
-    const s = {controller:new AbortController(), chunks:[], before:input.value.trimEnd()}
+    const s = {controller:new AbortController(), buffer:speechBuffer(longPauses.value), before:input.value.trimEnd()}
     session=s
     listening.value=true
     hint.value='Autorisez le microphone…'
@@ -55,22 +57,18 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
       if (session!==s) return
       await s.ctx.audioWorklet.addModule(captureUrl)
       if (session!==s) return
-      const stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}})
+      const stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
       if (session!==s) return stream.getTracks().forEach(t=>t.stop())
       s.stream=stream
       const node=s.node=new AudioWorkletNode(s.ctx,'saytu-capture')
       s.ctx.createMediaStreamSource(stream).connect(node)
       node.connect(s.ctx.destination)
-      let quiet=0, voiced=0
       hint.value='Je vous écoute…'
       node.port.onmessage=({data})=>{
         if (session!==s || sending.value) return
-        s.chunks.push(pcmBlock(data))
-        let energy=0
-        for (const sample of data) energy+=sample*sample
-        if (energy/data.length>0.00008) { voiced++; quiet=0 } else quiet++
-        if (s.chunks.length>=200 || (voiced>=2 && quiet>=12)) finish()
-        else if (voiced<2 && quiet>=75) stopVoice('Aucune parole détectée. Micro coupé.')
+        const state=s.buffer.push(data)
+        if (state==='finish') finish()
+        else if (state==='silence') stopVoice('Aucune parole détectée. Micro coupé.')
       }
     } catch (e) {
       if (session===s) stopVoice(e.name==='NotAllowedError'?'Accès au micro refusé. Vérifiez les autorisations.':'Micro indisponible. Réessayez ou écrivez votre demande.')
@@ -78,17 +76,16 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
   }
   async function finish() {
     const s=session
-    if (!s || !listening.value || s.chunks.length<3) return
+    if (!s || !listening.value) return
+    const pcm=s.buffer.audio()
+    if (!pcm) return stopVoice('Parole trop courte ou inaudible. Rapprochez-vous du micro et réessayez.')
     listening.value=false
     sending.value=true
     release(s)
     hint.value='Transcription sur Hostinger…'
     const module=props.access.find(k=>['dashboard','prospection','devis','factures','stock'].includes(k))
     try {
-      const pcm=new Uint8Array(s.chunks.length*3200)
-      s.chunks.forEach((block,i)=>pcm.set(block,i*3200))
-      s.chunks=[]
-      const {data}=await api.post('/saytu-ai/transcribe',pcm.buffer,{
+      const {data}=await api.post('/saytu-ai/transcribe',pcm,{
         signal:s.controller.signal, timeout:30000,
         headers:{'Content-Type':'application/octet-stream','X-Saytu-Voice':'consent','X-Saytu-Module':module},
       })
@@ -101,11 +98,11 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
         input.value=text
         return stopVoice('Vérifiez le texte, puis appuyez sur la flèche.')
       }
-      if (/^(stop|arrete|arreter|terminer|fin de conversation|coupe le micro)$/.test(normalizeVoice(words))) return stopVoice('Conversation terminée.')
+      if (/^(stop|arrete|arreter|terminer|fin de conversation|coupe le micro)( s il te plait| s il vous plait)?$/.test(normalizeVoice(words))) return stopVoice('Conversation terminée.')
       const previous=history.value.at(-1)
       s.answering=true
       hint.value='Recherche dans SAYTU…'
-      await ask(words,true)
+      await ask(voiceText(words),true)
       if (session!==s) return
       const answer=history.value.at(-1)
       if (!answer || previous===answer || action.value || review.value) return stopVoice()
@@ -146,5 +143,5 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
   watch(busy,v=>{ if (v && !session?.answering) stopVoice() },{flush:'sync'})
   onMounted(()=>{ voices(); synth?.addEventListener('voiceschanged',voices); document.addEventListener('visibilitychange',hide); window.addEventListener('pagehide',stopVoice) })
   onBeforeUnmount(()=>{ stopVoice(); synth?.removeEventListener('voiceschanged',voices); document.removeEventListener('visibilitychange',hide); window.removeEventListener('pagehide',stopVoice) })
-  return {consent,listening,hint,reading,voice,microphone,dictate,read,stopVoice,conversation,sending,finish}
+  return {longPauses,consent,listening,hint,reading,voice,microphone,dictate,read,stopVoice,conversation,sending,finish}
 }

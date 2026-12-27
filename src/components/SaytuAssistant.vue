@@ -59,9 +59,10 @@
                 </div>
               </div>
               <div v-if="item.passage && !review" class="mt-3 flex flex-wrap gap-2">
+                <button v-if="localStep(item.passage, props.access)" type="button" class="chip bg-teal-50" :disabled="busy || conversation || listening || sending" @click="ask('Étape clé',false,item.context)">Étape clé · immédiat</button>
                 <button v-if="item.canWalk" type="button" class="chip bg-teal-50" :disabled="busy || conversation || listening || sending" @click="ask('Pas à pas', false, item.context)">Pas à pas</button>
                 <button v-for="link in item.related" :key="link.q" class="chip" :disabled="busy || conversation" @click="ask(link.q, false, item.context)">{{ link.label }} →</button>
-                <button v-if="citationPrompt(item.passage, props.access)" class="chip" :disabled="busy || conversation" @click="reviewQuestion(citationPrompt(item.passage, props.access), item.passage)">Repérer une étape avec l’IA</button>
+                <button v-if="citationPrompt(item.passage, props.access)" class="chip" :disabled="busy || conversation || listening || sending" @click="reviewQuestion(citationPrompt(item.passage, props.access), item.passage)">Autre sélection avec l’IA</button>
               </div>
               <button v-if="voice && !review" type="button" class="chip mt-2" :disabled="busy || listening || sending || conversation" @click="read(item)">
                 {{ reading === item ? 'Arrêter la lecture' : 'Écouter la réponse' }}
@@ -155,8 +156,9 @@
           </div>
           <div v-if="consent" class="rounded-xl bg-indigo-50 p-3 text-xs text-indigo-950">
             <strong>Voix en français · 20 secondes par question</strong>
+            <label class="my-2 flex items-center gap-2"><input type="checkbox" v-model="longPauses">Attendre plus longtemps entre les mots</label>
             <p class="my-2">SAYTU transmet la voix via Infomaniak à votre serveur Hostinger pour transcription. La dictée est modifiable. En conversation, les questions sont traitées automatiquement et les réponses sont lues à haute voix.</p>
-            <p v-if="voice" class="mb-2">Le micro se réactive après chaque réponse, jusqu’à six tours. Dites « stop » pour terminer.</p>
+            <p v-if="voice" class="mb-2">Dites « étape clé » après une procédure numérotée pour une réponse courte si elle est disponible. Le micro se réactive après chaque réponse, jusqu’à six tours. Dites « stop » pour terminer.</p>
             <p v-else class="mb-2">Une voix française locale est nécessaire pour la conversation.</p>
             <button type="button" class="chip bg-white" @click="dictate(false)">Démarrer la dictée</button>
             <button v-if="voice && !input.trim()" type="button" class="chip bg-white" @click="dictate(true)">Converser</button>
@@ -189,7 +191,7 @@
 </template>
 
 <script setup>
-import { knowledge, citationPrompt, citation, localStep } from './assistantKnowledge.mjs'
+import { sharedReads, knowledge, citationPrompt, citation, localStep } from './assistantKnowledge.mjs'
 import { voiceCommand } from './voiceCommands.mjs'
 import { useAssistantVoice } from './assistantVoice.mjs'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -252,7 +254,7 @@ async function applyAction(kind,payload) {
 }
 const review = ref(false), general = ref(''), reference = ref('')
 const context = ref(null), brief = ref(null), briefingOpen = ref(false)
-const get = async (url,params) => (await api.get(url,{params})).data
+const get = sharedReads(async (url,params) => (await api.get(url,{params})).data)
 const monitoring = computed(()=>watchPrompts(props.access))
 const shortcuts = computed(()=>monitoring.value.filter(q=>q==='Mes alertes'||q.startsWith('Rapport')))
 const analyses = computed(()=>[...forecastPrompts(props.access), ...monitoring.value])
@@ -313,7 +315,7 @@ function show() {
   refresh()
   scrollDown()
 }
-const { consent, listening, hint, reading, voice, microphone, dictate, read, stopVoice, conversation, sending, finish } = useAssistantVoice(input, busy, action, review, props, ask, history)
+const { longPauses, consent, listening, hint, reading, voice, microphone, dictate, read, stopVoice, conversation, sending, finish } = useAssistantVoice(input, busy, action, review, props, ask, history)
 function clear() {
   stopVoice()
   action.value = null

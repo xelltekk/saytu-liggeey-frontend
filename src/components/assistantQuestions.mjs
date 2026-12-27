@@ -130,10 +130,12 @@ export async function businessAnswer(question, access, get) {
   }
   if (kind === 'invoices') {
     const params = { source:'facturation' }
-    const s = await get('/factures/stats', params)
     const late = /retard|echue|depasse/.test(q)
     const quick = late ? 'en_retard' : 'impayees'
-    const list = await get('/factures',{...params,quick,per_page:5})
+    const [s,list] = await Promise.all([
+      get('/factures/stats',params),
+      get('/factures',{...params,quick,per_page:5}),
+    ])
     const amount = late ? s.montant_retard : s.encours_total
     return {text:(late?'Factures en retard':'Factures impayées')+' · '+list.total+more(list.total,list.data.length)+(amount==null?'':'\nReste à encaisser · '+money(Math.round(amount))),
       rows:list.data.map(d=>documentRow(d,'paiement',access)),actions:[link('Voir la liste','/factures?quick='+quick)]}
