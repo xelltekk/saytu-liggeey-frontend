@@ -112,6 +112,29 @@ function walk(id,q,context,access){
     explanation:'Guide de démarrage, ligne '+byId.get(id).line+'. Les étapes sont à effectuer dans le module.'}
 }
 
+// Recognise complete advice requests before the single-passage keyword rules.
+// Each answer is assembled from the same permission-checked guide as the detailed view.
+const advice = [
+  [/^(?:(?:eviter|prevenir|limiter|reduire|anticiper) (?:les |une |des )?(?:ruptures? (?:de stock|en boutique)|ruptures?)|ne (?:plus|pas) (?:manquer de (?:stock|marchandise)|tomber en rupture))(?: (?:dans|pour|en) (?:une |ma |la )?(?:petite )?boutique)?$/, 'Prévenir les ruptures', ['coverage','quantity','reorder']],
+  [/^(?:gerer les (?:factures )?impayees?|reduire les impayes|relancer (?:un |les |mes )?clients? (?:en retard(?: de paiement)?|qui (?:ne paie pas|n a pas (?:encore )?paye|tarde a payer))|recouvrer (?:une |les )?factures? impayees?)$/, 'Relancer un client en retard', ['unpaid','follow']],
+  [/^(?:eviter de vendre (?:deux fois (?:le meme (?:article|produit)|la meme marchandise)|un (?:article|produit) (?:deja )?reserve)|mettre (?:un article|un produit|la marchandise) de cote (?:pour un client|sur un devis))$/, 'Éviter une double vente', ['reserve']],
+  [/^(?:transformer|passer|convertir) (?:un |mon |le )?devis(?: accepte)? en facture (?:et|puis|et ensuite) (?:l )?(?:encaisser|enregistrer (?:le |son )?(?:paiement|reglement))$/, 'Du devis au règlement', ['convert','pay']],
+]
+function adviceAnswer(q,access){
+  const topic=q.replace(/^(?:comment (?:faire pour |puis je |on peut |est ce que je peux )?|que faire pour |conseils? pour |aide moi a |je veux savoir comment )/,'')
+  if(topic===q)return
+  const match=advice.find(([pattern])=>pattern.test(topic))
+  if(!match)return
+  const [,title,ids]=match
+  if(!ids.every(id=>allowed(id,access)))return {text:'Ce conseil nécessite un accès aux rubriques concernées.'}
+  const docs=ids.map(id=>byId.get(id))
+  const text=docs.map(d=>d.title+'\n'+d.text).join('\n\n')
+  return {text,source:'Guide SAYTU · '+title,
+    explanation:'Réponse locale sans consultation de dossier. Sources du guide et règles de calcul — '+docs.map(d=>d.title+(d.line?' (ligne '+d.line+')':'')).join(', '),
+    context:{kind:'knowledge',id:ids.at(-1)},actions:navigation(ids.at(-1)),
+    related:docs.map(d=>({label:d.title,q:'Guide '+d.title}))}
+}
+
 export function knowledge(question,access,context){
   if(!question||question.length>500||/[@\d]|https?:/i.test(question))return
   const q=normalizeVoice(question)
@@ -119,6 +142,8 @@ export function knowledge(question,access,context){
     .replace(/(?: (?:s il te plait|stp|svp|nak|rek|merci))+$/,'')
     .replace(/^(?:je fais comment pour|comment je fais pour|je fais comment|c est ou pour) /,'comment ')
     .replace(/\b(?:cash|liquide)\b/g,'especes')
+  const adviceResult=adviceAnswer(q,access)
+  if(adviceResult)return adviceResult
   const prev=context?.kind==='knowledge' && allowed(context.id,access)?context.id:null
   if(prev && /^(etape cle|point cle|en bref|resume|resume moi|l essentiel)$/.test(q)){
     const step=localStep(prev,access)
