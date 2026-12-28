@@ -24,6 +24,7 @@
           <template v-if="!action">
           <div v-if="!history.length && !review" class="card">
             <strong>Bonjour {{ displayName }}</strong>
+            <p v-if="available.includes('invoice') || available.includes('quote')" class="mt-2 rounded-lg bg-teal-50 p-2 text-xs">SAYTU AI Agent · Dites « Prépare {{ available.includes('invoice')?'une facture':'un devis' }} pour Mamadou Diop avec trois ordinateurs à 250 000 francs chacun et une remise de 5 % ». Vous pourrez corriger la dictée avant de confirmer.</p>
             <p class="mt-1">Essayez « Comment encaisser une facture ? » ou « Quel est mon CA du mois ? ». Utilisez le micro pour dicter ou converser. La discussion est effacée au rechargement ou à la déconnexion.</p>
           </div>
           <div v-if="brief && (!history.length || briefingOpen) && !review" class="card" data-brief>
@@ -166,6 +167,7 @@
             </div>
           </div>
           </template>
+          <CommercialAgent v-else-if="action.lines" @edit="input=action.transcript;action=null;notice='Corrigez le texte avant de renvoyer la demande.'" data-action :initial="action" :access="access" :busy="busy" @apply="applyAction" @cancel="action=null;notice=''" />
           <AssistantAction v-else data-action :initial="action" :access="access" :busy="busy" @apply="applyAction" @cancel="action=null;notice=''" />
           <p v-if="busy">Recherche en cours…</p>
           <p v-if="notice" role="status">{{ notice }}</p>
@@ -225,6 +227,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/services/api'
 import { answer } from './saytuAi.mjs'
+import CommercialAgent from './CommercialAgent.vue'
 import AssistantAction from './AssistantAction.vue'
 import { useAssistantTransfer } from './assistantTransfer'
 import { labels, canPrepare, parseAction } from './assistantActions.mjs'
@@ -241,8 +244,7 @@ const router = useRouter()
 const transfer=useAssistantTransfer()
 const action=ref(null)
 const available=computed(()=>Object.keys(labels).filter(kind=>canPrepare(kind,props.access)))
-function prepare(text) {
-  const model=parseAction(text,context.value)
+function prepare(text,model=parseAction(text,context.value)) {
   if (!model) return false
   if (!canPrepare(model.kind,props.access)) {
     notice.value='Cette préparation nécessite des droits supplémentaires.'
@@ -250,6 +252,13 @@ function prepare(text) {
     return true
   }
   if (model.kind==='reminder' && !props.access.includes('devis') && !model.reference) model.topic='paiement'
+  if(model.kind==='invoice' || model.kind==='quote'){
+    model.transcript=text
+    if(!model.lines){
+      model.lines=[{product:model.product,quantity:model.quantity}]
+      model.discount=0
+    }
+  }
   action.value=model
   input.value=''
   focusSection('[data-action]')
@@ -429,6 +438,8 @@ async function ask(q, spoken=false, previous=context.value) {
   notice.value = ''
   try {
     correcting.value=null
+    const request=parseAction(q,context.value)
+    if((request?.kind==='invoice' || request?.kind==='quote') && prepare(q,request))return
     const correction = learned.recall(q,props.access)
     const filter = correction || followUp(q,history.value)
     if (filter) {

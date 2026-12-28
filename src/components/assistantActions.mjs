@@ -1,9 +1,11 @@
+import { commercialRequest } from './commercialAgent.mjs'
 const trim = value => (value || '').trim().replace(/^[,: ]+|[?.!, ]+$/g,'')
-export const labels = {client:'Créer un client',quote:'Préparer un devis',task:'Planifier une action',reminder:'Rédiger une relance'}
-export const routes = {client:'client-create',quote:'devis-create',task:'prospection-action-create'}
+export const labels = {invoice:'Préparer une facture',client:'Créer un client',quote:'Préparer un devis',task:'Planifier une action',reminder:'Rédiger une relance'}
+export const routes = {invoice:'facture-create',client:'client-create',quote:'devis-create',task:'prospection-action-create'}
 
 export function canPrepare(kind,access) {
   if (kind==='client') return access.includes('createClient')
+  if (kind==='invoice') return ['new-factures','factures','clients','produits'].every(p=>access.includes(p))
   if (kind==='quote') return access.includes('createQuote') && access.includes('produits')
   if (kind==='task') return access.includes('createTask') && access.includes('clients')
   return kind==='reminder' && (access.includes('devis') || (access.includes('factures') && !access.includes('salesOnly')))
@@ -14,11 +16,12 @@ function localDate(d) {
 }
 
 export function parseAction(text,context,now=new Date()) {
-  const q=trim(text)
-  const start=q.match(/^(?:crée[rz]?|cree[rz]?|ajoute[rz]?|enregistre[rz]?|prépare[rz]?|prepare[rz]?|fais|faire|planifie[rz]?|programme[rz]?|organise[rz]?|rédige[rz]?|redige[rz]?|nouveau|nouvelle)(?:[- ](?:moi|lui))?\s+(?:(?:un|une|le|la|mon|ma|des)\s+)?(?:(?:nouveau|nouvelle)\s+)?(client|devis|action|tâche|tache|rendez[- ]vous|rdv|appel|visite|relance|rappel)\b/i)
+  const q=trim(text).replace(/^(?:saytu|saïtu|saytou|saïtou)[, ]+/i,'').replace(/^(?:peux.tu|pourrais.tu) /i,'')
+  const spoken=q.replace(/^(prépare|prepare|crée|cree|fais|ajoute|enregistre),\s+(?=(?:une? |la |le )?(?:facture|devis)\b)/i,'$1 ')
+  const start=spoken.match(/^(?:crée[rz]?|cree[rz]?|ajoute[rz]?|enregistre[rz]?|prépare[rz]?|prepare[rz]?|fais|faire|planifie[rz]?|programme[rz]?|organise[rz]?|rédige[rz]?|redige[rz]?|nouveau|nouvelle)(?:[- ](?:moi|lui))?\s+(?:(?:un|une|le|la|mon|ma|des)\s+)?(?:(?:nouveau|nouvelle)\s+)?(client|facture|devis|action|tâche|tache|rendez[- ]vous|rdv|appel|visite|relance|rappel)\b/i)
   if (!start) return null
   const subject=start[1].toLowerCase()
-  const rest=trim(q.slice(start[0].length))
+  const rest=trim(spoken.slice(start[0].length))
   const current=context?.clients?.length===1 ? context.clients[0] : null
   if (subject==='client') {
     const email=rest.match(/[\w.+-]+@[\w.-]+\.\w+/)?.[0] || ''
@@ -26,6 +29,9 @@ export function parseAction(text,context,now=new Date()) {
     const name=rest.replace(email,'').replace(telephone,'').split(/[,;]|\s+(?:tél(?:éphone)?|tel(?:ephone)?|e-?mail|mail|à|ville)\s*:? /i)[0]
     const ville=rest.match(/(?:^|\s)(?:à|ville\s*:?)\s+(.+?)(?=\s+(?:tél|tel|mail|email|\+?\d)|[,;]|$)/i)?.[1]
     return {kind:'client',nom:trim(name.replace(/^(?:nommé|appelé)\s+/i,'')),email,telephone,ville:trim(ville)}
+  }
+  if(subject==='facture' || (subject==='devis' && (/\b(?:avec|comprenant|contenant|remise|plus|et)\b|[;à]|,\s+|\s+a\s+\d/i.test(rest) || /^(?:pour )?(?:un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix) /i.test(rest)))){
+    return commercialRequest(subject==='facture'?'invoice':'quote',rest,current)
   }
   if (subject==='devis') {
     const parts=rest.replace(/^(?:pour|de)\s+/i,'').split(/\s+(?:pour(?: le client)?|au client|client)\s+/i)

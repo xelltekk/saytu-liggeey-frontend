@@ -297,6 +297,7 @@
 </template>
 
 <script setup>
+import { populateCommercial, retainOptions, confirmCommercial } from './commercialAgent.mjs'
 import { takeAssistantDraft } from '@/components/assistantTransfer'
 import FieldError from './FieldError.vue'
 import { validateCommercialDocument, validateCommercialProduct, focusInvalidField } from '@/utils/commercialValidation.mjs'
@@ -549,9 +550,7 @@ watch(() => props.devis, async (val) => {
     form.conditions_paiement = conditionsPaiementTexte(paymentConditionPresets[0].texte)
     ajouterLigne() // Une ligne par défaut
     if (assistantDraft) {
-      form.client_id = assistantDraft.client_id
-      appliquerProduit(0, assistantDraft.product)
-      form.lignes[0].quantite = assistantDraft.quantity
+      populateCommercial(form,assistantDraft,ajouterLigne,appliquerProduit)
     }
   }
   errors.value = {}
@@ -570,9 +569,7 @@ onMounted(async () => {
     ])
     clients.value = respClients.data.data
     produits.value = respProduits.data.data
-    if (assistantDraft && !produits.value.some(p => p.id === assistantDraft.product.id)) {
-      produits.value.push(assistantDraft.product)
-    }
+    if (assistantDraft) retainOptions(assistantDraft,clients.value,produits.value)
     paymentModalities.value = respModalites.data?.texte || ''
     if (!props.devis?.id && paymentModalities.value && (!form.conditions_paiement || form.conditions_paiement === paymentConditionPresets[0].texte)) {
       form.conditions_paiement = conditionsPaiementTexte(paymentConditionPresets[0].texte)
@@ -598,6 +595,7 @@ async function handleSubmit() {
     focusInvalidField(formElement.value, errors.value)
     return
   }
+  if (assistantDraft && !props.devis?.id && !confirmCommercial('Devis',form,clients.value,formatPrice(totalTtc.value))) return
   saving.value = true
   try {
     const payload = {

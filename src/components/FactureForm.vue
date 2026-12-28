@@ -1,5 +1,6 @@
 <template>
   <form ref="formElement" novalidate @input="clearEditedError" @change="clearEditedError" @submit.prevent="handleSubmit" class="space-y-4">
+    <p v-if="assistantDraft" class="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-900">SAYTU AI Agent · Vérifiez les prix, les stocks et la TVA avant de confirmer.</p>
     <FormErrorSummary :errors="errors" :messages="errorMessages" :labels="errorLabels" :title="Object.keys(errors).length ? 'Champs à corriger' : 'Enregistrement non confirmé'" :subtitle="Object.keys(errors).length ? 'Corrigez les champs indiqués. Vos saisies sont conservées.' : 'Vos saisies sont conservées dans ce formulaire.'" />
 
     <!-- En-tête -->
@@ -191,10 +192,13 @@
 </template>
 
 <script setup>
+import { populateCommercial, retainOptions, confirmCommercial } from './commercialAgent.mjs'
 import FieldError from './FieldError.vue'
 import { validateCommercialDocument, validateCommercialProduct, focusInvalidField } from '@/utils/commercialValidation.mjs'
 import TaxRateSelect from './TaxRateSelect.vue'
 import { reactive, ref, computed, watch, onMounted, nextTick } from 'vue'
+import { takeAssistantDraft } from './assistantTransfer'
+const assistantDraft=takeAssistantDraft('invoice')
 import api from '@/services/api'
 import { useToast } from '@/composables/useToast'
 import FormErrorSummary from '@/components/FormErrorSummary.vue'
@@ -358,6 +362,7 @@ watch(() => props.facture, async (val) => {
       form.client_id = Number(props.client.id)
     }
     ajouterLigne()
+    if (assistantDraft) populateCommercial(form,assistantDraft,ajouterLigne,appliquerProduit)
   }
   errors.value = {}
   errorMessages.value = []
@@ -374,6 +379,7 @@ onMounted(async () => {
     ])
     clients.value = respC.data.data
     produits.value = respP.data.data
+    if (assistantDraft) retainOptions(assistantDraft,clients.value,produits.value)
   } catch (e) {
     toast.error('Erreur de chargement')
   }
@@ -393,6 +399,7 @@ async function handleSubmit() {
     focusInvalidField(formElement.value, errors.value)
     return
   }
+  if (assistantDraft && !props.facture?.id && !confirmCommercial('Facture',form,clients.value,formatPrice(totalTtc.value))) return
   saving.value = true
   try {
     const payload = {
