@@ -90,6 +90,21 @@
                 <summary class="cursor-pointer font-semibold">Méthode et limites</summary>
                 <p class="mt-2">{{ item.explanation }}</p>
               </details>
+              <div v-if="!review && !conversation && !listening && !sending && availableTargets.length && learned.canLearn(item.q) && !item.draft" class="mt-3 text-xs">
+                <button type="button" class="underline" :disabled="busy || !!input" @click="correcting=item; target=''">Corriger la compréhension</button>
+                <button v-if="learned.recall(item.q,props.access)" type="button" class="ml-3 underline" :disabled="busy" @click="learned.forget(item.q); correcting=null">Oublier cette correction</button>
+                <div v-if="correcting===item" class="mt-2 space-y-2 rounded-lg bg-teal-50 p-3">
+                  <label>Que vouliez-vous consulter ?
+                    <select v-model="target" class="mt-1 w-full rounded border p-2">
+                      <option value="" disabled>Choisir une rubrique</option>
+                      <option v-for="label in availableTargets" :key="label">{{ label }}</option>
+                    </select>
+                  </label>
+                  <p>Cette formulation sera reconnue dans cette discussion. Les chiffres seront recalculés. Effacer la discussion supprime les corrections.</p>
+                  <button type="button" class="chip" :disabled="!target || busy || !!input" @click="correct(item)">Mémoriser et recalculer</button>
+                  <button type="button" class="chip" @click="correcting=null">Annuler</button>
+                </div>
+              </div>
               <p v-if="item.plan" class="mt-3 rounded-lg bg-indigo-50 p-3">{{ item.plan }}</p>
             </div>
           </div>
@@ -101,9 +116,16 @@
               Réponse express · une action concrète en une phrase
             </label>
             <p v-if="express && !selectedPassage" class="mb-1 text-sm">{{ expressPrompt }}</p>
-            <textarea id="general-question" v-model="general" :readonly="!!selectedPassage" required minlength="5" :maxlength="express ? 500 - expressPrompt.length : 500" rows="3" class="w-full rounded-lg border p-2" :disabled="busy" />
+            <textarea id="general-question" v-model="general" @input="target=''" :readonly="!!selectedPassage" required minlength="5" :maxlength="express ? 500 - expressPrompt.length : 500" rows="3" class="w-full rounded-lg border p-2" :disabled="busy" />
+            <div v-if="!selectedPassage && learned.canLearn(general) && availableTargets.length" class="mt-2">
+              <select v-model="target" aria-label="Corriger sans envoyer" class="max-w-full rounded border p-2">
+                <option value="">Corriger sans envoyer à l’IA…</option>
+                <option v-for="label in availableTargets" :key="label">{{ label }}</option>
+              </select>
+              <button v-if="target" type="button" class="chip" :disabled="busy" @click="correct({q:general.trim()})">Mémoriser dans cette discussion et recalculer</button>
+            </div>
             <div class="mt-2 flex flex-wrap gap-2">
-              <button class="chip bg-indigo-50" :disabled="busy || general.trim().length < 5">Envoyer à SAYTU AI</button>
+              <button class="chip bg-indigo-50" :disabled="!!target || busy || general.trim().length < 5">Envoyer à SAYTU AI</button>
               <button type="button" class="chip" :disabled="busy" @click="review=false; general=''">Annuler</button>
             </div>
           </form>
@@ -208,6 +230,7 @@ import { useAssistantTransfer } from './assistantTransfer'
 import { labels, canPrepare, parseAction } from './assistantActions.mjs'
 import { watchPrompts, summary } from './assistantWatch.mjs'
 import { forecastPrompts } from './assistantForecast.mjs'
+import { corrections, targets, followUp } from './assistantMemory.mjs'
 import { localAnswer } from './assistantLanguage.mjs'
 import { briefing, prompts, respond } from './assistantCopilot.mjs'
 
@@ -326,6 +349,9 @@ function clear() {
   stopVoice()
   action.value = null
   context.value = null
+  learned.clear()
+  correcting.value = null
+  target.value = ''
   history.value = []
   selectedPassage.value = ''
   general.value = reference.value = input.value = notice.value = draftText.value = variant.value = ''
@@ -362,10 +388,22 @@ function act(action) {
     router.push(action.to)
   } else if (action.kind) openDraft(action.kind, action.reference)
 }
+const learned = corrections(ref(new Map()).value)
+const availableTargets = computed(()=>targets(props.access))
+const correcting = ref(null), target = ref('')
+function correct(item) {
+  if (busy.value || !learned.remember(item.q,target.value,props.access)) return
+  correcting.value=null
+  target.value=""
+  review.value=false
+  general.value=selectedPassage.value=''
+  ask(item.q)
+}
 const selectedPassage = ref('')
 const express = ref(false)
 const expressPrompt = 'En une phrase de vingt-cinq mots maximum, donne une action concrète. '
 function reviewQuestion(text, passage='') {
+  target.value=''
   selectedPassage.value = passage
   general.value = text
   express.value = !passage && text.length + expressPrompt.length <= 500 &&
@@ -390,6 +428,15 @@ async function ask(q, spoken=false, previous=context.value) {
   busy.value = true
   notice.value = ''
   try {
+    correcting.value=null
+    const correction = learned.recall(q,props.access)
+    const filter = correction || followUp(q,history.value)
+    if (filter) {
+      const answer = await respond(filter,props.access,get,null)
+      append({q,...answer,source:(correction ? 'Votre correction' : 'Suivi')+' · '+filter})
+      input.value=''
+      return
+    }
     const command = voiceCommand(q, props.access)
     if (command) {
       append({ q, ...command })
@@ -417,7 +464,7 @@ async function ask(q, spoken=false, previous=context.value) {
   finally { busy.value = false }
 }
 async function askGemini() {
-  if (!review.value || busy.value || general.value.trim().length < 5) return
+  if (target.value || !review.value || busy.value || general.value.trim().length < 5) return
   busy.value = true
   notice.value = ''
   try {
