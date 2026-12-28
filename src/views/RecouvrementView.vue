@@ -21,7 +21,7 @@
       </div>
     </section>
 
-    <section class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+    <section class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
       <button
         v-for="card in summaryCards"
         :key="card.key"
@@ -138,6 +138,12 @@
                   </span>
                   <span class="text-xs text-slate-400">{{ facture.recouvrement?.suivis_count || 0 }} action(s)</span>
                 </div>
+                <p v-if="facture.recouvrement?.dernier_suivi?.date_promesse && facture.recouvrement.statut === 'promesse_paiement'" class="text-xs font-bold">
+                  Promesse du {{ formatDate(facture.recouvrement.dernier_suivi.date_promesse) }}
+                </p>
+                <p v-if="facture.recouvrement?.dernier_suivi?.prochain_rappel" class="text-xs text-cyan-800">
+                  Rappel le {{ formatDate(facture.recouvrement.dernier_suivi.prochain_rappel) }}
+                </p>
                 <p v-if="facture.recouvrement?.dernier_suivi" class="mt-1 max-w-[260px] truncate text-xs text-slate-500">
                   {{ typeActionLabel(facture.recouvrement.dernier_suivi.type_action) }}
                   <span v-if="facture.recouvrement.dernier_suivi.user?.name"> · {{ facture.recouvrement.dernier_suivi.user.name }}</span>
@@ -279,12 +285,21 @@ const summaryCards = computed(() => [
   },
   {
     key: 'relances',
-    label: 'Relances du jour',
+    label: 'À relancer aujourd’hui',
     value: stats.relances_du_jour || 0,
-    sub: `${stats.promesses || 0} promesse(s), ${stats.litiges || 0} litige(s)`,
+    sub: formatPrice(stats.montant_a_relancer || 0),
     quick: 'a_relancer',
     icon: CalendarClock,
     textClass: 'text-cyan-600',
+  },
+  {
+    key: 'promesses_echues',
+    label: 'Promesses dépassées',
+    value: stats.promesses_echues || 0,
+    sub: formatPrice(stats.montant_promesses_echues || 0),
+    quick: 'promesses_echues',
+    icon: AlertTriangle,
+    textClass: 'text-rose-700',
   },
 ])
 
@@ -378,6 +393,9 @@ async function loadStats() {
     en_retard: data.en_retard || 0,
     retard_total: Number(data.retard_total || 0),
     partielles: data.partielles || 0,
+    montant_a_relancer: data.montant_a_relancer || 0,
+    promesses_echues: data.promesses_echues || 0,
+    montant_promesses_echues: data.montant_promesses_echues || 0,
     relances_du_jour: data.relances_du_jour || 0,
     promesses: data.promesses || 0,
     litiges: data.litiges || 0,

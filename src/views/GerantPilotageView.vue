@@ -242,6 +242,42 @@
       </article>
     </section>
 
+    <section v-if="sec('rentabilite').items || sec('rentabilite').available === false" id="rentabilite" class="space-y-4">
+      <SectionHeader title="Produits les plus rentables" subtitle="Les 10 meilleures marges estimées en valeur sur la période, au coût actuel du catalogue." />
+      <p v-if="sec('rentabilite').available === false" role="status">{{ sec('rentabilite').message }}</p>
+      <template v-else>
+        <p v-if="sec('rentabilite').stock_visible" class="text-sm text-slate-600">
+          Besoin indicatif pour 30 jours selon les ventes des {{ sec('rentabilite').jours }} derniers jours de la période et le stock disponible actuel.
+          Le calcul tient compte du stock de sécurité et du seuil d’alerte. Déduisez les commandes en cours avant achat.
+        </p>
+        <div class="gerant-card overflow-x-auto rounded-3xl border shadow-sm">
+          <table class="w-full text-left text-sm">
+            <thead><tr>
+              <th class="p-3">Produit</th><th class="p-3">Vendus</th><th class="p-3">CA HT</th><th class="p-3">Marge estimée</th><th class="p-3">Marge %</th>
+              <template v-if="sec('rentabilite').stock_visible">
+                <th class="p-3">Disponible</th><th class="p-3">Couverture</th><th class="p-3">Besoin à 30 j</th>
+              </template>
+            </tr></thead>
+            <tbody>
+              <tr v-for="article in loading ? [] : sec('rentabilite').items" :key="article.id" class="border-t">
+                <th scope="row" class="p-3">{{ article.libelle }}<small class="block">{{ article.reference }}</small></th>
+                <td class="p-3">{{ formatNumber(article.vendus) }}</td>
+                <td class="p-3">{{ formatAmount(article.ca_ht) }}</td>
+                <td class="p-3 font-bold" :class="article.marge < 0 ? 'text-red-700' : 'text-emerald-800'">{{ formatAmount(article.marge) }}</td>
+                <td class="p-3">{{ percent(article.marge_pct) }}</td>
+                <template v-if="sec('rentabilite').stock_visible">
+                  <td class="p-3">{{ article.disponible == null ? '—' : formatNumber(article.disponible) }}</td>
+                  <td class="p-3">{{ article.couverture == null ? '—' : article.couverture + ' j' }}</td>
+                  <td class="p-3" :class="article.besoin > 0 ? 'font-bold text-amber-800' : ''">{{ article.besoin == null ? '—' : formatNumber(article.besoin) }}</td>
+                </template>
+              </tr>
+              <tr v-if="loading || !sec('rentabilite').items.length"><td class="p-4" :colspan="sec('rentabilite').stock_visible ? 8 : 5">{{ loading ? 'Chargement…' : 'Aucune vente de produit avec coût renseigné sur cette période.' }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+    </section>
+
     <section v-if="sec('segments_clients').items || sec('segments_clients').available === false" id="segments_clients" class="space-y-4">
       <SectionHeader title="Segments clients" subtitle="CA et marge sur la période sélectionnée. Impayés TTC à date, toutes périodes." />
       <p v-if="sec('segments_clients').available === false" role="status">{{ sec('segments_clients').message }}</p>
@@ -401,7 +437,8 @@ const quickNav = [
   { key: 'alertes', index: '05', label: 'Alertes' },
   { key: 'tresorerie', index: '06', label: 'Trésorerie' },
   { key: 'marges', index: '07', label: 'Marges' },
-  { key: 'segments_clients', label: 'Segments clients' },
+  { key: 'rentabilite', index: '07 B', label: 'Produits rentables' },
+  { key: 'segments_clients', index: '07 C', label: 'Segments clients' },
   { key: 'journal', index: '08', label: 'Journal' },
   { key: 'objectifs', index: '09', label: 'Objectifs' },
   { key: 'proprietaire', index: '10', label: 'Propriétaire' },
