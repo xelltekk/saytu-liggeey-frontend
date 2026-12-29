@@ -26,7 +26,7 @@ function parseLine(text){
   const priced=name.match(/^(.+?)\s+(?:à|a|au prix de)\s+(.+)$/i)
   if(priced){
     name=priced[1]
-    const raw=priced[2].replace(/\s+ht$/i,'').replace(/\s+(?:chacune?|chacants|chaque une?|pièce|l.unit[eé])$/i,'').replace(/\s*(?:f\s*cfa|francs?(?:\s*cfa)?|cfa|f)$/i,'')
+    const raw=priced[2].replace(/\s+ht$/i,'').replace(/\s+(?:chacune?|chacants|chaque ans?|chaque une?(?: éne)?|pièce|l.unit[eé])$/i,'').replace(/\s*(?:f\s*cfa|francs?(?:\s*cfa)?|cfa|f)$/i,'')
     // Ambiguous thousands separators and unsupported precision require manual entry.
     price=/[.,]\d{3}$/.test(raw)?NaN:amount(raw)
     if(!Number.isFinite(price))price=''

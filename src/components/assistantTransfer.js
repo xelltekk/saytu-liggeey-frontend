@@ -13,11 +13,13 @@ export function provideAssistantTransfer(identity,access) {
       if (!routes[kind] || !canPrepare(kind,access.value)) return null
       const id=crypto.randomUUID()
       pending={kind,id,payload}
+      if(kind==='payment')return {name:routes[kind],params:{id:payload.id},query:{assistantDraft:id,tab:'paiements'}}
       return {name:routes[kind],query:{assistantDraft:id,tab:'saisie'}}
     },
     take(kind,route) {
       if (!pending || pending.kind!==kind || route.name!==routes[kind] ||
           route.query.assistantDraft!==pending.id || !canPrepare(kind,access.value)) return null
+      if(kind==='payment' && String(route.params?.id)!==String(pending.payload.id))return null
       const value=pending.payload
       pending=null
       return value

@@ -746,6 +746,7 @@ const assistantAccess = computed(() => {
   for (const page of ['achats','fournisseurs-reglements','caisse','rh','tresorerie-comptes','compta/grand-livre']) {
     if (paths.has('/'+page)) allowed.push(page)
   }
+  if (allowed.includes('factures') && allowed.includes('paiements') && allowed.includes('new-paiements') && ['admin','gerant','comptable'].includes(role)) allowed.push('collectInvoice')
   if (role === 'commercial') allowed.push('salesOnly')
   if (allowed.includes('clients') && (role === 'admin' || userHasPermission('clients.create'))) allowed.push('createClient')
   if (allowed.includes('devis') && allowed.includes('clients') && (role === 'admin' || userHasPermission('devis.create'))) allowed.push('createQuote')

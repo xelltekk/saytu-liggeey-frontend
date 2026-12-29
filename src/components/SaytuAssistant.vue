@@ -24,6 +24,7 @@
           <template v-if="!action">
           <div v-if="!history.length && !review" class="card">
             <strong>Bonjour {{ displayName }}</strong>
+            <p v-if="available.includes('payment')" class="mt-2 rounded-lg bg-indigo-50 p-2 text-xs">Paiement reçu · « Enregistre un paiement de cinquante mille francs en espèces pour le client Mamadou Diop ». Choisissez la facture, puis confirmez dans Paiements.</p>
             <p v-if="available.includes('invoice') || available.includes('quote')" class="mt-2 rounded-lg bg-teal-50 p-2 text-xs">SAYTU AI Agent · Dites « Prépare {{ available.includes('invoice')?'une facture':'un devis' }} pour Mamadou Diop avec trois ordinateurs à 250 000 francs chacun et une remise de 5 % ». Vous pourrez corriger la dictée avant de confirmer.</p>
             <p class="mt-1">Essayez « Comment encaisser une facture ? » ou « Quel est mon CA du mois ? ». Utilisez le micro pour dicter ou converser. La discussion est effacée au rechargement ou à la déconnexion.</p>
           </div>
@@ -167,19 +168,21 @@
             </div>
           </div>
           </template>
-          <CommercialAgent v-else-if="action.lines" @edit="input=action.transcript;action=null;notice='Corrigez le texte avant de renvoyer la demande.'" data-action :initial="action" :access="access" :busy="busy" @apply="applyAction" @cancel="action=null;notice=''" />
-          <AssistantAction v-else data-action :initial="action" :access="access" :busy="busy" @apply="applyAction" @cancel="action=null;notice=''" />
+          <AgentPayment v-else-if="action.kind==='payment'" ref="editor" data-action :initial="action" :access="access" :busy="editorBusy" @apply="applyAction" @cancel="cancelEdit" />
+          <CommercialAgent ref="editor" v-else-if="action.lines" @edit="input=action.transcript;action=null;notice='Corrigez le texte avant de renvoyer la demande.'" data-action :initial="action" :access="access" :busy="editorBusy" @apply="applyAction" @cancel="cancelEdit" />
+          <AssistantAction v-else data-action :initial="action" :access="access" :busy="editorBusy" @apply="applyAction" @cancel="cancelEdit" />
           <p v-if="busy">Recherche en cours…</p>
           <p v-if="notice" role="status">{{ notice }}</p>
         </div>
-        <footer v-if="!review && !action" class="max-h-[45dvh] space-y-2 overflow-y-auto border-t bg-white p-3">
-          <div v-if="!consent && !listening && !sending && !conversation && analyses.length" class="flex gap-2 overflow-x-auto pb-1">
+        <footer v-if="!review && (!action || editing)" class="max-h-[45dvh] space-y-2 overflow-y-auto border-t bg-white p-3">
+          <p v-if="editing" class="mb-2 text-xs text-indigo-800">{{ action.kind==='payment'?'Corrigez le client, le montant ou le mode. Ex. « Montant à 20 000 » ou « Mode par Wave ».':'Ex. « Change la quantité à cinq et applique une remise de dix pour cent », « Ligne deux prix à 5 000 » ou « Client Mamadou Diop ».' }}</p>
+          <div v-if="!consent && !listening && !sending && !conversation && !editing && analyses.length" class="flex gap-2 overflow-x-auto pb-1">
             <button v-for="q in analyses" :key="q" class="chip shrink-0 bg-teal-50" :disabled="busy" @click="ask(q)">{{ q }}</button>
           </div>
-          <div v-if="!consent && !listening && !sending && !conversation && available.length" class="flex flex-wrap gap-1">
+          <div v-if="!consent && !listening && !sending && !conversation && !editing && available.length" class="flex flex-wrap gap-1">
             <button v-for="key in available" :key="key" class="chip bg-indigo-50" :disabled="busy" @click="ask(labels[key])">{{ labels[key] }}</button>
           </div>
-          <div v-if="!consent && !listening && !sending && !conversation" class="flex gap-2 overflow-x-auto pb-1">
+          <div v-if="!consent && !listening && !sending && !conversation && !editing" class="flex gap-2 overflow-x-auto pb-1">
             <button v-if="draft" class="chip shrink-0" :disabled="busy" @click="focusSection('[data-draft]')">Mon brouillon</button>
             <button v-for="q in questions" :key="q" class="chip shrink-0" :disabled="busy" @click="ask(q)">{{ q }}</button>
           </div>
@@ -190,7 +193,7 @@
             <p v-if="voice" class="mb-2">Dites « étape clé » après une procédure numérotée pour une réponse courte si elle est disponible. Le micro se réactive après chaque réponse, jusqu’à six tours. Dites « stop » pour terminer.</p>
             <p v-else class="mb-2">Une voix française locale est nécessaire pour la conversation.</p>
             <button type="button" class="chip bg-white" @click="dictate(false)">Démarrer la dictée</button>
-            <button v-if="voice && !input.trim()" type="button" class="chip bg-white" @click="dictate(true)">Converser</button>
+            <button v-if="!editing && voice && !input.trim()" type="button" class="chip bg-white" @click="dictate(true)">Converser</button>
             <button type="button" class="ml-2 underline" @click="stopVoice">Annuler</button>
           </div>
           <div v-if="listening || hint || conversation || sending" class="flex flex-wrap items-center gap-2 text-xs text-indigo-800" role="status">
@@ -198,18 +201,19 @@
             <button v-if="listening" class="chip" @click="finish">Terminer la phrase</button>
             <button v-if="conversation || sending || listening" class="chip text-rose-800" @click="stopVoice">Arrêter</button>
           </div>
-          <form class="flex gap-2" @submit.prevent="!listening && !sending && !conversation && ask(input)">
+          <form class="flex gap-2" @submit.prevent="!listening && !sending && !conversation && (editing ? correctDraft() : ask(input))">
             <button type="button" class="microphone" :class="{ active: listening }" :disabled="busy || input.length >= 500"
-              :aria-label="listening ? 'Annuler la dictée' : 'Dicter une question'" :aria-pressed="listening" @click="microphone">
+              :aria-label="listening ? 'Annuler la dictée' : editing ? 'Dicter une correction' : 'Dicter une question'" :aria-pressed="listening" @click="microphone">
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                 <rect v-if="listening" x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/>
                 <g v-else><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></g>
               </svg>
             </button>
-            <input v-model="input" aria-label="Votre question" @input="hint = ''" :disabled="busy || listening || sending || conversation" maxlength="500" placeholder="Posez votre question…" class="min-w-0 flex-1 rounded-xl border p-3">
-            <button class="send" :disabled="busy || listening || sending || conversation || !input.trim()" aria-label="Poser la question">↑</button>
+            <input v-model="input" :aria-label="editing?'Correction':'Votre question'" @input="hint = ''" :disabled="busy || listening || sending || conversation" maxlength="500"  :placeholder="editing?'Dictez ou tapez une correction':'Posez votre question…'" class="min-w-0 flex-1 rounded-xl border p-3">
+            <button class="send" :style="editing ? { width: 'auto', padding: '0 10px', fontSize: '14px' } : null" :disabled="busy || listening || sending || conversation || !input.trim()" :aria-label="editing?'Appliquer la correction':'Poser la question'">{{ editing?'Appliquer':'↑' }}</button>
           </form>
-          <div class="flex justify-between gap-2 text-xs text-slate-600">
+          <button v-if="editing && input" type="button" class="chip" :disabled="listening || sending" @click="input='';notice='';hint=''">Effacer la correction</button>
+          <div v-if="!editing" class="flex justify-between gap-2 text-xs text-slate-600">
             <button class="chip" :disabled="busy" @click="reviewQuestion(input)">Question à SAYTU AI</button>
             <button :disabled="busy" class="underline" @click="clear">Effacer la discussion</button>
           </div>
@@ -227,6 +231,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/services/api'
 import { answer } from './saytuAi.mjs'
+import AgentPayment from './AgentPayment.vue'
 import CommercialAgent from './CommercialAgent.vue'
 import AssistantAction from './AssistantAction.vue'
 import { useAssistantTransfer } from './assistantTransfer'
@@ -243,6 +248,24 @@ const props = defineProps({ home: Boolean, access: { type: Array, required: true
 const router = useRouter()
 const transfer=useAssistantTransfer()
 const action=ref(null)
+const editor=ref(null)
+const editing=computed(()=>!!(action.value?.lines || action.value?.kind==='payment'))
+const editorBusy=computed(()=>busy.value || listening.value || sending.value || consent.value || (editing.value && !!input.value.trim()))
+function cancelEdit(){
+  stopVoice()
+  input.value=notice.value=''
+  action.value=null
+}
+function correctDraft(){
+  if(busy.value || listening.value || sending.value || consent.value || !editing.value)return
+  if(!editor.value?.correct(input.value)){
+    hint.value='Correction non reconnue. Précisez la ligne si nécessaire. Aucun changement.'
+    return
+  }
+  input.value=''
+  hint.value='Correction appliquée. Vérifiez la préparation avant de poursuivre.'
+  focusSection('[data-action]')
+}
 const available=computed(()=>Object.keys(labels).filter(kind=>canPrepare(kind,props.access)))
 function prepare(text,model=parseAction(text,context.value)) {
   if (!model) return false
@@ -439,7 +462,7 @@ async function ask(q, spoken=false, previous=context.value) {
   try {
     correcting.value=null
     const request=parseAction(q,context.value)
-    if((request?.kind==='invoice' || request?.kind==='quote') && prepare(q,request))return
+    if((request?.kind==='invoice' || request?.kind==='quote' || request?.kind==='payment') && prepare(q,request))return
     const correction = learned.recall(q,props.access)
     const filter = correction || followUp(q,history.value)
     if (filter) {

@@ -238,7 +238,9 @@
             <div v-if="!canEncaisser" class="rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-900">
               La facture doit être validée/envoyée et non soldée pour être encaissée.
             </div>
+            <div v-else-if="paymentStop" role="status" class="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{{ paymentStop }}</div>
             <form v-else class="space-y-3" @submit.prevent="handleEncaisser">
+              <p v-if="fromAgent" class="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-900">SAYTU AI Agent · Vérifiez ce paiement déjà reçu. Une confirmation sera demandée avant son enregistrement.</p>
               <div class="grid grid-cols-3 gap-2 text-sm">
                 <div class="rounded-lg bg-white p-3"><div class="text-[10px] font-black uppercase text-sky-700">Total</div><div class="font-black">{{ formatPrice(facture.total_ttc) }}</div></div>
                 <div class="rounded-lg bg-white p-3"><div class="text-[10px] font-black uppercase text-emerald-700">Payé</div><div class="font-black">{{ formatPrice(facture.montant_paye) }}</div></div>
@@ -259,8 +261,8 @@
                     <option value="orange_money">Orange Money</option>
                     <option value="free_money">Free Money</option>
                     <option value="carte_bancaire">Carte bancaire</option>
-                    <option value="compensation">Compensation</option>
-                    <option value="autre">Autre</option>
+                    <option v-if="!fromAgent" value="compensation">Compensation</option>
+                    <option v-if="!fromAgent" value="autre">Autre</option>
                   </select>
                 </label>
                 <label class="block text-sm font-bold text-slate-700">
@@ -271,7 +273,7 @@
               <input v-model="encaissementForm.reference_paiement" type="text" class="input" placeholder="Référence paiement" />
               <textarea v-model="encaissementForm.notes" rows="2" class="input" placeholder="Notes internes"></textarea>
               <button type="submit" class="btn-primary" :disabled="encaissementLoading">
-                {{ encaissementLoading ? 'Enregistrement...' : 'Enregistrer paiement' }}
+                {{ encaissementLoading ? 'Enregistrement...' : fromAgent ? 'Vérifier et confirmer' : 'Enregistrer paiement' }}
               </button>
             </form>
           </div>
@@ -524,7 +526,15 @@ import { useAuthStore } from '@/stores/auth'
 import { buildEmailDraft } from '@/utils/emailComposer'
 import { hasAnyRole } from '@/utils/access'
 
+import { takeAssistantDraft } from '@/components/assistantTransfer'
+import { paymentDraft, sameInvoice, paymentSummary } from '@/components/agentEdits.mjs'
+
 const route = useRoute()
+const agentToken = route.query.assistantDraft
+const fromAgent = route.name === 'facture-detail' && agentToken != null
+const agentPayment = fromAgent && takeAssistantDraft('payment')
+const paymentStop = ref('')
+let agentFilled = false
 const router = useRouter()
 const toast = useToast()
 const auth = useAuthStore()
@@ -666,6 +676,17 @@ async function loadCreatingClient() {
 }
 
 function resetEncaissementForm() {
+  if (fromAgent) {
+    if (paymentStop.value) return
+    if (!agentPayment || !sameInvoice(agentPayment, facture.value)) {
+      paymentStop.value = 'Préparation expirée ou facture modifiée. Reprenez depuis SAYTU AI.'
+    } else if (!agentFilled) {
+      encaissementForm.montant = agentPayment.value
+      encaissementForm.mode_paiement = agentPayment.mode
+      agentFilled = true
+    }
+    return
+  }
   encaissementForm.montant = Math.max(parseFloat(facture.value?.reste_a_payer || 0), 0)
   encaissementForm.mode_paiement = 'especes'
   encaissementForm.date_paiement = new Date().toISOString().slice(0, 10)
@@ -723,20 +744,43 @@ async function handleEnvoyer() {
 }
 
 async function handleEncaisser() {
-  if (!facture.value) return
+  if (!canEncaisser.value || encaissementLoading.value || paymentStop.value) return
+  const id = facture.value.id
   encaissementLoading.value = true
+  let submitted = false
   try {
-    const { data } = await api.post(`/factures/${facture.value.id}/encaisser`, {
+    const body = {
       montant: encaissementForm.montant,
       mode_paiement: encaissementForm.mode_paiement,
       date_paiement: encaissementForm.date_paiement || undefined,
       reference_paiement: encaissementForm.reference_paiement || undefined,
       notes: encaissementForm.notes || undefined,
-    })
+    }
+    if (fromAgent) {
+      const { data: fresh } = await api.get(`/factures/${id}`)
+      if (!canEncaisser.value || activeTab.value !== 'paiements' || route.name !== 'facture-detail' ||
+          route.query.assistantDraft !== agentToken || String(route.params.id) !== String(id)) return
+      if (!agentPayment || !sameInvoice(agentPayment, fresh)) {
+        paymentStop.value = 'Facture ou solde modifié. Vérifiez les paiements et recommencez la préparation.'
+        return
+      }
+      const draft = paymentDraft(fresh, body.montant, body.mode_paiement)
+      if (!draft || !body.date_paiement) return toast.error('Vérifiez le montant, la date et le mode de paiement.')
+      if (Object.keys(encaissementForm).some(key => (encaissementForm[key] ?? '') !== (body[key] ?? ''))) {
+        return toast.error('La saisie a changé. Vérifiez à nouveau.')
+      }
+      if (!window.confirm(paymentSummary(draft, body.date_paiement, body.reference_paiement))) return
+    }
+    submitted = true
+    const { data } = await api.post(`/factures/${id}/encaisser`, body)
+    if (fromAgent) paymentStop.value = 'Paiement enregistré. Cette préparation est terminée.'
     toast.success(data.message || 'Paiement enregistré')
     await loadAll()
     activeTab.value = 'paiements'
   } catch (err) {
+    if (fromAgent && submitted && !paymentStop.value) {
+      paymentStop.value = 'Enregistrement non confirmé. Vérifiez l’historique des paiements avant de recommencer.'
+    }
     toastError(err, 'Erreur lors de l’encaissement')
   } finally {
     encaissementLoading.value = false

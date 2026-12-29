@@ -38,14 +38,14 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
     consent.value = true
   }
   function dictate(dialog=false) {
-    if (!consent.value || busy.value || action.value || review.value) return
+    if (!consent.value || busy.value || (action.value && (dialog || !(action.value.lines || action.value.kind==='payment'))) || review.value) return
     consent.value=false
     conversation.value=dialog
     turns=0
     listen()
   }
   async function listen() {
-    if (document.hidden || busy.value || action.value || review.value) return stopVoice()
+    if (document.hidden || busy.value || (action.value && (conversation.value || !(action.value.lines || action.value.kind==='payment'))) || review.value) return stopVoice()
     const s = {controller:new AbortController(), buffer:speechBuffer(longPauses.value), before:input.value.trimEnd()}
     session=s
     listening.value=true
@@ -96,7 +96,7 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
       if (text.length>500) return stopVoice('Dictée trop longue. Réessayez plus brièvement.')
       if (!conversation.value) {
         input.value=text
-        return stopVoice('Vérifiez le texte, puis appuyez sur la flèche.')
+        return stopVoice(action.value?'Relisez la correction puis appuyez sur Appliquer.':'Vérifiez le texte, puis appuyez sur la flèche.')
       }
       if (/^(stop|arrete|arreter|terminer|fin de conversation|coupe le micro)( s il te plait| s il vous plait)?$/.test(normalizeVoice(words))) return stopVoice('Conversation terminée.')
       const previous=history.value.at(-1)

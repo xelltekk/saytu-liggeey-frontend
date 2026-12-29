@@ -51,6 +51,7 @@
 <script setup>
 import { computed, reactive, ref, onMounted } from 'vue'
 import api from '@/services/api'
+import { correction, suggestionsFor } from './agentEdits.mjs'
 import { commercialPayload, stockCount, exactRecord } from './commercialAgent.mjs'
 import { canPrepare } from './assistantActions.mjs'
 
@@ -94,6 +95,17 @@ async function search(row){
     if(row.version!==version)return
     if(product && Number(result.total)===0 && /^[a-zÀ-ÿ]{4,}s$/i.test(term))result=await load(term.slice(0,-1))
     if(row.version!==version)return
+    if(Number(result.total)===0 && term.length>=4 && term.length<=70 && !/\d/.test(term)){
+      // Bounded fallback on already authorised records. Keep only display fields and never auto-select.
+      const {data}=await api.get(product?'/produits':'/clients',{params:{per_page:80,...(product?{actifs_seulement:1}:{})}})
+      if(row.version!==version)return
+      const suggestions=suggestionsFor(term,data.data,product)
+      if(suggestions.length){
+        row.options=suggestions
+        row.message='Noms proches. Choisissez une fiche ou cherchez par code.'
+        return
+      }
+    }
     row.options=result.data
     row.loading=false
     if(!row.options.length)row.message='Aucun résultat. Précisez le nom ou la référence.'
@@ -127,6 +139,23 @@ async function select(row){
     }
   }
 }
+function correct(text){
+  const patch=correction(text,lines.value.length)
+  if(!patch)return false
+  const row=lines.value[patch.index]
+  if(patch.customer || patch.product){
+    const field=patch.customer?customer:row
+    reset(field)
+    field.term=patch.customer||patch.product
+    if(patch.product){field.price='';field.custom=false}
+    search(field)
+  }
+  if(patch.quantity!=null)row.quantity=patch.quantity
+  if(patch.price!=null){row.price=patch.price;row.custom=true}
+  if(patch.discount!=null)discount.value=patch.discount
+  return true
+}
+defineExpose({correct})
 onMounted(()=>[customer,...lines.value].forEach(search))
 function submit(){
   if(!props.busy && payload.value)emit('apply',kind,payload.value)

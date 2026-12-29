@@ -1,10 +1,12 @@
+import { paymentRequest } from './agentEdits.mjs'
 import { commercialRequest } from './commercialAgent.mjs'
 const trim = value => (value || '').trim().replace(/^[,: ]+|[?.!, ]+$/g,'')
-export const labels = {invoice:'Préparer une facture',client:'Créer un client',quote:'Préparer un devis',task:'Planifier une action',reminder:'Rédiger une relance'}
-export const routes = {invoice:'facture-create',client:'client-create',quote:'devis-create',task:'prospection-action-create'}
+export const labels = {payment:'Préparer un encaissement',invoice:'Préparer une facture',client:'Créer un client',quote:'Préparer un devis',task:'Planifier une action',reminder:'Rédiger une relance'}
+export const routes = {payment:'facture-detail',invoice:'facture-create',client:'client-create',quote:'devis-create',task:'prospection-action-create'}
 
 export function canPrepare(kind,access) {
   if (kind==='client') return access.includes('createClient')
+  if (kind==='payment') return !access.includes('salesOnly') && ['collectInvoice','factures','paiements','new-paiements'].every(k=>access.includes(k))
   if (kind==='invoice') return ['new-factures','factures','clients','produits'].every(p=>access.includes(p))
   if (kind==='quote') return access.includes('createQuote') && access.includes('produits')
   if (kind==='task') return access.includes('createTask') && access.includes('clients')
@@ -16,6 +18,8 @@ function localDate(d) {
 }
 
 export function parseAction(text,context,now=new Date()) {
+  const payment=paymentRequest(text)
+  if(payment)return payment
   const q=trim(text).replace(/^(?:saytu|saïtu|saytou|saïtou)[, ]+/i,'').replace(/^(?:peux.tu|pourrais.tu) /i,'')
   const spoken=q.replace(/^(prépare|prepare|crée|cree|fais|ajoute|enregistre),\s+(?=(?:une? |la |le )?(?:facture|devis)\b)/i,'$1 ')
   const start=spoken.match(/^(?:crée[rz]?|cree[rz]?|ajoute[rz]?|enregistre[rz]?|prépare[rz]?|prepare[rz]?|fais|faire|planifie[rz]?|programme[rz]?|organise[rz]?|rédige[rz]?|redige[rz]?|nouveau|nouvelle)(?:[- ](?:moi|lui))?\s+(?:(?:un|une|le|la|mon|ma|des)\s+)?(?:(?:nouveau|nouvelle)\s+)?(client|facture|devis|action|tâche|tache|rendez[- ]vous|rdv|appel|visite|relance|rappel)\b/i)
