@@ -126,6 +126,7 @@
                 <td class="text-right">{{ number(line.deja_recu) }}</td>
                 <td class="text-right">{{ number(line.restant) }}</td>
                 <td>
+                  <input v-model.trim="line.numero_lot" maxlength="100" :aria-label="'Numéro de lot · '+line.ligne_id" class="input mb-2" placeholder="Lot fournisseur ou automatique" />
                   <input v-model.number="line.quantite" type="number" min="0" :max="line.restant" step="0.001" class="input ml-auto w-32 text-right" />
                 </td>
               </tr>
@@ -258,7 +259,7 @@ async function saveReception() {
   if (!canReceive.value) return toast.error('Vous n’avez pas le droit d’enregistrer une réception.')
   const lines = receptionForm.lignes
     .filter((line) => Number(line.quantite || 0) > 0)
-    .map((line) => ({ ligne_id: line.ligne_id, quantite: Number(line.quantite) }))
+    .map((line) => ({ ligne_id: line.ligne_id, numero_lot: line.numero_lot || null, quantite: Number(line.quantite) }))
 
   if (!lines.length) return toast.error('Saisissez au moins une quantité reçue.')
 

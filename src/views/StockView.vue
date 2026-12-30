@@ -93,6 +93,8 @@
         <select v-if="onglet === 'mouvements'" v-model="filters.document_type" @change="reload" class="input md:w-48">
           <option value="">Tous documents</option>
           <option value="manuel">Manuels</option>
+          <option value="invoice_delivery">Livraisons de factures</option>
+          <option value="order_delivery">Livraisons de commandes</option>
           <option value="facture">Factures</option>
           <option value="facture_annulation">Annulations facture</option>
           <option value="achat">Achats</option>
@@ -470,6 +472,11 @@
               <td class="px-4 py-3 text-sm text-right font-mono font-semibold"
                   :class="stockAvailableQty(s) <= parseFloat(s.produit?.stock_alerte || 0) ? 'text-orange-600' : 'text-gray-900'">
                 {{ formatQte(s.quantite) }} {{ s.produit?.unite || '' }}
+                <details v-if="s.lots_fifo?.length" class="mt-1 text-xs font-normal">
+                  <summary class="cursor-pointer text-cyan-800">Lots en stock ({{ s.lots_fifo.length }})</summary>
+                  <p v-for="(lot, i) in s.lots_fifo" :key="i">{{ lot.numero || 'Lot inconnu' }} · {{ formatQte(lot.quantite) }}</p>
+                </details>
+                <small v-else class="block text-slate-500">Lot non renseigné</small>
               </td>
               <td class="px-4 py-3 text-sm text-right font-mono font-semibold" :class="stockReservedQty(s) > 0 ? 'text-amber-700' : 'text-slate-400'">
                 {{ formatQte(stockReservedQty(s)) }} {{ s.produit?.unite || '' }}
@@ -865,7 +872,12 @@
                 :class="m.type === 'transfert' ? 'text-blue-700' : ['entree', 'ajustement'].includes(m.type) && parseFloat(m.quantite) >= 0 ? 'text-green-600' : 'text-red-600'">
               {{ m.type === 'transfert' ? '→ ' : ['sortie'].includes(m.type) ? '-' : (parseFloat(m.quantite) > 0 ? '+' : '') }}{{ formatQte(Math.abs(m.quantite)) }}
             </td>
-            <td class="px-4 py-3 text-xs text-gray-600">{{ m.motif || '–' }}</td>
+            <td class="px-4 py-3 text-xs text-gray-600">{{ m.motif || '–' }}
+              <div v-for="(lot, i) in m.lots_fifo" :key="i" class="mt-1 font-semibold text-cyan-900">
+                {{ lot.numero || 'Lot inconnu' }} · {{ formatQte(lot.quantite) }}
+              </div>
+              <small v-if="m.type === 'sortie' && !m.lots_fifo?.length">Lot non tracé</small>
+            </td>
             <td class="px-4 py-3 text-xs text-gray-600">
               <span class="badge bg-slate-100 text-slate-700">{{ documentTypeLabel(m.document_type) }}</span>
               <div v-if="m.document_id" class="mt-1 font-mono text-[11px] text-slate-400">#{{ m.document_id }}</div>
@@ -1921,6 +1933,8 @@ function documentTypeLabel(type) {
   return {
     null: 'Manuel',
     manuel: 'Manuel',
+    invoice_delivery: 'Livraison facture',
+    order_delivery: 'Livraison commande',
     facture: 'Facture',
     facture_annulation: 'Annulation facture',
     achat: 'Achat',

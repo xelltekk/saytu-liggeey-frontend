@@ -61,7 +61,12 @@ watch(() => props.invoiceId, load, { immediate: true })
       </template>
       <h3 class="font-bold">Bons de livraison enregistrés</h3>
       <p v-if="!data.deliveries.length">Aucun BL enregistré depuis cette facture.</p>
-      <div v-for="delivery in data.deliveries" :key="delivery.id" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 p-4"><span>{{ delivery.reference }} · {{ delivery.date_livraison }}</span><button type="button" :disabled="busy" @click="download(delivery)" class="font-bold text-sky-800 underline">Télécharger le BL PDF</button></div>
+      <div v-for="delivery in data.deliveries" :key="delivery.id" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 p-4"><span>{{ delivery.reference }} · {{ delivery.date_livraison }}
+          <span v-for="(lot, i) in delivery.lots" :key="i" class="mt-1 block text-sm text-slate-700">
+            {{ lot.reference || lot.produit }} · {{ lot.numero || 'Lot inconnu' }} · Qté {{ lot.quantite }}
+            <small v-if="lot.origine === 'interne'">(lot interne)</small>
+          </span>
+          <small v-if="!delivery.lots?.length" class="block">Aucun lot enregistré pour ce bon.</small></span><button type="button" :disabled="busy" @click="download(delivery)" class="font-bold text-sky-800 underline">Télécharger le BL PDF</button></div>
     </template>
   </section>
 </template>

@@ -428,7 +428,12 @@ usePageReactivation(() => { if (!detail.value) return load() })
         <p v-else-if="record.statut === 'cloturee'">Commande clôturée. Consultez ci-dessous les livraisons enregistrées.</p>
         <p v-else-if="!record.can_deliver">La création et la validation des factures nécessitent les droits correspondants.</p>
         <h3 class="font-bold">Historique des livraisons</h3>
-        <article v-for="delivery in record.deliveries" :key="delivery.id" class="rounded-xl border border-cyan-200 p-4"><p>{{ delivery.reference }} · {{ delivery.date_livraison }}</p><p class="whitespace-pre-wrap">{{ delivery.notes }}</p><div class="mt-3 flex flex-wrap items-center gap-4"><button type="button" :disabled="!!downloadingDelivery" @click="downloadDelivery(delivery)">{{ downloadingDelivery === delivery.id ? 'Préparation du PDF…' : 'Bon de livraison PDF' }}</button><RouterLink v-if="delivery.facture_id" :to="`/factures/${delivery.facture_id}`" class="font-bold underline">Ouvrir la facture</RouterLink></div></article>
+        <article v-for="delivery in record.deliveries" :key="delivery.id" class="rounded-xl border border-cyan-200 p-4"><p>{{ delivery.reference }} · {{ delivery.date_livraison }}
+          <span v-for="(lot, i) in delivery.lots" :key="i" class="mt-1 block text-sm text-slate-700">
+            {{ lot.reference || lot.produit }} · {{ lot.numero || 'Lot inconnu' }} · Qté {{ lot.quantite }}
+            <small v-if="lot.origine === 'interne'">(lot interne)</small>
+          </span>
+          <small v-if="!delivery.lots?.length" class="block">Aucun lot enregistré pour ce bon.</small></p><p class="whitespace-pre-wrap">{{ delivery.notes }}</p><div class="mt-3 flex flex-wrap items-center gap-4"><button type="button" :disabled="!!downloadingDelivery" @click="downloadDelivery(delivery)">{{ downloadingDelivery === delivery.id ? 'Préparation du PDF…' : 'Bon de livraison PDF' }}</button><RouterLink v-if="delivery.facture_id" :to="`/factures/${delivery.facture_id}`" class="font-bold underline">Ouvrir la facture</RouterLink></div></article>
         <p v-if="!record.deliveries.length">Aucune livraison enregistrée.</p>
       </section>
       <section v-if="tab === 'messages' && record" class="space-y-3">

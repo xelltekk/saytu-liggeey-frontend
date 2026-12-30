@@ -56,6 +56,9 @@
       </div>
 
       <div v-if="type === 'entree'">
+        <label class="block mb-3">Numéro de lot
+          <input v-model.trim="form.numero_lot" maxlength="100" class="input" placeholder="Numéro fournisseur ou génération automatique" />
+        </label>
         <label class="block text-sm font-medium text-gray-700 mb-1">Prix unitaire (pour PMP)</label>
         <input v-model.number="form.prix_unitaire" type="number" step="0.01" min="0" class="input" placeholder="Optionnel" />
       </div>
@@ -111,6 +114,7 @@ const form = reactive({
   emplacement_id: null,
   quantite: 0,
   nouvelle_quantite: 0,
+  numero_lot: '',
   prix_unitaire: null,
   motif: '',
 })
@@ -193,6 +197,7 @@ watch(() => props.type, () => {
   form.motif = ''
   form.quantite = 0
   form.nouvelle_quantite = 0
+  form.numero_lot = ''
   form.prix_unitaire = null
 })
 
