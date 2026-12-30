@@ -16,6 +16,8 @@
             @input="reset(row)" @keydown.enter.prevent="search(row)">
           <button type="button" class="text-indigo-700 font-semibold" :disabled="row.loading || !row.term.trim()" @click="search(row)">Chercher</button>
         </div>
+        <VoiceAlias :kind="i?'product':'client'" :record="row.selected" :term="row.searched" :previous="row.previous"
+          :busy="busy || row.loading" @use="useAlias(row,$event)" />
         <select v-if="row.options.length" v-model="row.selected" :aria-label="i?'Choisir le produit '+i:'Choisir le client'" required @change="select(row)">
           <option :value="null">Choisir parmi les résultats</option>
           <option v-for="opt in row.options" :key="opt.id" :value="opt">{{ opt.nom || opt.libelle }} · {{ opt.code || opt.reference || ('#'+opt.id) }}</option>
@@ -50,6 +52,8 @@
 </template>
 <script setup>
 import { computed, reactive, ref, onMounted } from 'vue'
+import VoiceAlias from './VoiceAlias.vue'
+import { aliasOptions } from './voiceMemory.mjs'
 import api from '@/services/api'
 import { correction, suggestionsFor } from './agentEdits.mjs'
 import { commercialPayload, stockCount, exactRecord } from './commercialAgent.mjs'
@@ -61,7 +65,7 @@ const kind=props.initial.kind
 let key=0
 function makeRow(line={}){
   return {key:key++,term:line.product||'',quantity:line.quantity??'',price:line.price??'',custom:line.price!=null,
-    selected:null,options:[],message:'',available:null,loading:false,version:0}
+    previous:'',searched:'',selected:null,options:[],message:'',available:null,loading:false,version:0}
 }
 const customer=reactive(makeRow({product:props.initial.customer}))
 const lines=ref(props.initial.lines.map(makeRow))
@@ -74,6 +78,8 @@ const payload=computed(()=>!props.initial.overflow && canPrepare(kind,props.acce
   commercialPayload(kind,customer.selected,lines.value,discount.value))
 const money=n=>Number(n).toLocaleString('fr-FR',{maximumFractionDigits:2})+' FCFA'
 function reset(row){
+  if(row.searched)row.previous=row.searched
+  row.searched=''
   row.version++
   row.selected=null
   row.options=[]
@@ -86,6 +92,7 @@ async function search(row){
   const term=row.term.trim()
   if(!term || row.loading || !canPrepare(kind,props.access))return
   reset(row)
+  row.searched=term
   const version=row.version
   row.loading=true
   const product=row.key!==customer.key
@@ -115,6 +122,26 @@ async function search(row){
       else row.message='Vérifiez le nom et choisissez la bonne fiche, ou précisez la recherche.'
     }
   }catch{if(row.version===version)row.message='Recherche indisponible. Réessayez.'}
+  finally{if(row.version===version)row.loading=false}
+}
+async function useAlias(row,entry){
+  if(props.busy || row.loading || !canPrepare(kind,props.access))return
+  const product=row.key!==customer.key
+  const version=++row.version
+  row.loading=true
+  row.message=''
+  row.selected=null
+  row.options=[]
+  row.available=null
+  try{
+    const results=await aliasOptions(api,product?'product':'client',entry)
+    if(version!==row.version)return
+    if(!results.length){row.message='Fiche indisponible. Recherchez sa référence.';return}
+    row.options=results
+    row.selected=results[0]
+    if(product){row.custom=false;row.price=''}
+    await select(row)
+  }catch{if(row.version===version)row.message='Vérification de la fiche impossible.'}
   finally{if(row.version===version)row.loading=false}
 }
 async function select(row){

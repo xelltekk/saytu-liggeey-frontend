@@ -9,6 +9,8 @@
     </label>
     <button class="font-semibold text-indigo-700" type="button" :disabled="loading || term.trim().length<2" @click="search">Chercher les factures à régler</button>
     <p v-if="loading || message" role="status" class="text-amber-800">{{ loading?'Recherche…':message }}</p>
+    <VoiceAlias v-if="access.includes('clients')" kind="client" invoices :record="selected?.client" :term="searched"
+      :previous="previous" :busy="busy || loading" @use="useAlias" />
     <label v-if="options.length">Facture à régler
       <select v-model="selected">
         <option :value="null">Choisir la facture</option>
@@ -27,6 +29,8 @@
 </template>
 <script setup>
 import { computed, ref, onMounted } from 'vue'
+import VoiceAlias from './VoiceAlias.vue'
+import { aliasOptions } from './voiceMemory.mjs'
 import api from '@/services/api'
 import { suggestionsFor, modes, paymentDraft, collectible, correction } from './agentEdits.mjs'
 import { canPrepare } from './assistantActions.mjs'
@@ -35,8 +39,11 @@ const emit=defineEmits(['apply','cancel'])
 const term=ref(props.initial.term),value=ref(props.initial.value),mode=ref(props.initial.mode)
 const selected=ref(null),options=ref([]),loading=ref(false),message=ref('')
 const draft=computed(()=>canPrepare('payment',props.access)&&paymentDraft(selected.value,value.value,mode.value))
+const previous=ref(''),searched=ref('')
 let version=0
 function reset(){
+  if(searched.value)previous.value=searched.value
+  searched.value=''
   version++
   options.value=[]
   selected.value=null
@@ -46,6 +53,7 @@ function reset(){
 async function search(){
   if(!canPrepare('payment',props.access)||term.value.trim().length<2)return
   reset()
+  searched.value=term.value.trim()
   const token=version
   loading.value=true
   try{
@@ -63,6 +71,21 @@ async function search(){
     if(!options.value.length)message.value='Aucune facture éligible en FCFA. Vérifiez le nom ou saisissez le numéro.'
     if(data.total>data.data.length)message.value='Résultats partiels. Précisez la recherche.'
   }catch{if(token===version)message.value='Recherche indisponible. Vérifiez vos accès.'}
+  finally{if(token===version)loading.value=false}
+}
+async function useAlias(entry){
+  if(props.busy || loading.value || !canPrepare('payment',props.access))return
+  const token=++version
+  loading.value=true
+  options.value=[]
+  selected.value=null
+  message.value=''
+  try{
+    const data=await aliasOptions(api,'invoices',entry)
+    if(token!==version)return
+    options.value=data.filter(collectible)
+    message.value=options.value.length?'Choisissez une facture de '+entry.name+'.':'Aucune facture éligible pour ce client.'
+  }catch{if(token===version)message.value='Vérification impossible. Recherchez la référence.'}
   finally{if(token===version)loading.value=false}
 }
 function correct(text){

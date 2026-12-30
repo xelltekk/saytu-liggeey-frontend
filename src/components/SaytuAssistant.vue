@@ -17,11 +17,12 @@
       <section class="wrap">
         <header class="flex items-center justify-between p-5">
           <div><h2 id="saytu-title" class="text-lg font-bold">✦ SAYTU AI 4.0</h2>
-            <p class="text-xs">Mémoire de cet onglet · {{ displayName }}</p></div>
+            <p class="text-xs">Discussion de cet onglet · {{ displayName }}</p></div>
           <button aria-label="Fermer" class="p-2 text-xl" @click="panel.close()">×</button>
         </header>
         <div ref="thread" class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
           <template v-if="!action">
+          <VoiceMemory v-if="!review" :access="access" />
           <div v-if="!history.length && !review" class="card">
             <strong>Bonjour {{ displayName }}</strong>
             <p v-if="available.includes('sale')" class="mt-2 text-xs">« Vente en caisse de deux claviers par Orange Money » ou « Jaay ñaar claviers ci Wave ».</p>
@@ -234,6 +235,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/services/api'
 import { answer } from './saytuAi.mjs'
+import VoiceMemory from './VoiceMemory.vue'
 import AgentRetail from './AgentRetail.vue'
 import AgentPayment from './AgentPayment.vue'
 import CommercialAgent from './CommercialAgent.vue'

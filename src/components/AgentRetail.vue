@@ -8,6 +8,8 @@
     </label>
     <button v-if="sale" type="button" class="font-bold text-indigo-700" :disabled="loading || !term.trim()" @click="search">Chercher dans la caisse</button>
     <p v-if="message || loading" role="status" class="text-amber-800">{{ loading?'Recherche…':message }}</p>
+    <VoiceAlias v-if="sale" kind="product" :record="product" :term="searched" :previous="previous"
+      :busy="busy || loading" @use="useAlias" />
     <label v-if="sale && options.length">Article
       <select v-model="product">
         <option :value="null">Choisir une référence</option>
@@ -29,6 +31,8 @@
 </template>
 <script setup>
 import { ref,computed,onMounted } from 'vue'
+import VoiceAlias from './VoiceAlias.vue'
+import { aliasOptions } from './voiceMemory.mjs'
 import api from '@/services/api'
 import { modes,suggestionsFor } from './agentEdits.mjs'
 import { canPrepare } from './assistantActions.mjs'
@@ -47,8 +51,11 @@ const draft=computed(()=>{
   return {mode:mode.value,value:value.value,term:term.value.trim(),
     product:sale?{id:p.id,libelle:p.libelle,reference:p.reference,price:Number(p.prix_vente_ht)}:null}
 })
+const previous=ref(''),searched=ref('')
 let version=0
 function reset(){
+  if(searched.value)previous.value=searched.value
+  searched.value=''
   version++
   product.value=null
   options.value=[]
@@ -58,6 +65,7 @@ function reset(){
 async function search(){
   if(!sale||!canPrepare(kind,props.access)||!term.value.trim())return
   reset()
+  searched.value=term.value.trim()
   const token=version
   loading.value=true
   const load=async search=>(await api.get('/caisse/produits',{params:{search}})).data
@@ -70,6 +78,22 @@ async function search(){
     options.value=data
     if(!data.length)message.value='Aucun article trouvé. Précisez le nom ou le code.'
   }catch{if(token===version)message.value='Catalogue indisponible.'}
+  finally{if(token===version)loading.value=false}
+}
+async function useAlias(entry){
+  if(props.busy || loading.value || !canPrepare(kind,props.access))return
+  const token=++version
+  loading.value=true
+  options.value=[]
+  product.value=null
+  message.value=''
+  try{
+    const data=await aliasOptions(api,'sale',entry)
+    if(token!==version)return
+    options.value=data
+    product.value=data[0]||null
+    if(!product.value)message.value='Article indisponible. Vérifiez la référence.'
+  }catch{if(token===version)message.value='Vérification impossible. Recherchez la référence.'}
   finally{if(token===version)loading.value=false}
 }
 function correct(text){
