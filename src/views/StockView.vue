@@ -75,6 +75,8 @@
 
     <div data-inline-modal-workspace></div>
 
+    <LivraisonsLot v-if="sourcesLot.length" :key="sourcesLot.join(',')" ref="suiviLot" />
+
     <!-- Filtres -->
     <div class="bg-white rounded-lg border border-gray-200 p-3 mb-4">
       <div class="flex flex-col gap-2 md:flex-row md:flex-wrap">
@@ -474,7 +476,10 @@
                 {{ formatQte(s.quantite) }} {{ s.produit?.unite || '' }}
                 <details v-if="s.lots_fifo?.length" class="mt-1 text-xs font-normal">
                   <summary class="cursor-pointer text-cyan-800">Lots en stock ({{ s.lots_fifo.length }})</summary>
-                  <p v-for="(lot, i) in s.lots_fifo" :key="i">{{ lot.numero || 'Lot inconnu' }} · {{ formatQte(lot.quantite) }}</p>
+                  <p v-for="(lot, i) in s.lots_fifo" :key="i">
+                    <button v-if="lot.numero && sourcesLot.length" type="button" class="text-blue-700 underline" @click="suiviLot.rechercher(lot.numero)">{{ lot.numero }}</button>
+                    <span v-else>{{ lot.numero || 'Lot inconnu' }}</span> · {{ formatQte(lot.quantite) }}
+                  </p>
                 </details>
                 <small v-else class="block text-slate-500">Lot non renseigné</small>
               </td>
@@ -874,7 +879,8 @@
             </td>
             <td class="px-4 py-3 text-xs text-gray-600">{{ m.motif || '–' }}
               <div v-for="(lot, i) in m.lots_fifo" :key="i" class="mt-1 font-semibold text-cyan-900">
-                {{ lot.numero || 'Lot inconnu' }} · {{ formatQte(lot.quantite) }}
+                <button v-if="lot.numero && sourcesLot.length" type="button" class="text-blue-700 underline" @click="suiviLot.rechercher(lot.numero)">{{ lot.numero }}</button>
+                <span v-else>{{ lot.numero || 'Lot inconnu' }}</span> · {{ formatQte(lot.quantite) }}
               </div>
               <small v-if="m.type === 'sortie' && !m.lots_fifo?.length">Lot non tracé</small>
             </td>
@@ -1313,6 +1319,11 @@
 </template>
 
 <script setup>
+import LivraisonsLot from '@/components/LivraisonsLot.vue'
+import { useAuthStore } from '@/stores/auth'
+import { useModulesStore } from '@/stores/modules'
+import { hasPermission } from '@/utils/access'
+import { moduleIsAvailable } from '@/module-system/modulePolicy.mjs'
 import { depletion } from '@/components/stockAdvice.mjs'
 import SaytuInsights from '@/components/SaytuInsights.vue'
 import { stockInsights, coverageInsights } from '@/components/saytuInsights.mjs'
@@ -1332,6 +1343,12 @@ const route = useRoute()
 const validTabs = ['overview', 'valorisation', 'stock', 'inventaire', 'transferts', 'mouvements', 'alertes', 'reappro', 'reservations', 'historique', 'series', 'etiquettes', 'validations', 'rapports']
 const initialTab = typeof route.query.tab === 'string' && validTabs.includes(route.query.tab) ? route.query.tab : 'overview'
 const onglet = ref(initialTab)
+const suiviLot = ref(null)
+const auth = useAuthStore()
+const modules = useModulesStore()
+const sourcesLot = computed(() => ['factures', 'commandes_clients'].filter(
+  source => hasPermission(auth.user, source + '.view') && moduleIsAvailable(modules.context, source)
+))
 const stocks = ref([])
 const mouvements = ref([])
 const transferts = ref([])
