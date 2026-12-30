@@ -12,7 +12,7 @@
     <button v-for="q in shortcuts" :key="q" class="chip bg-white" :disabled="busy" @click="openWatch(q)">{{ q }}</button>
   </section>
   <Teleport to="body">
-    <button class="launcher" aria-label="Ouvrir SAYTU AI" @click="show">✦ <span class="hidden sm:inline">SAYTU AI</span></button>
+    <button class="launcher" aria-label="Ouvrir SAYTU AI" @click="show">✦ <span class="hidden sm:inline">SAYTU AI</span><span v-if="pendingSteps.length"> · {{ pendingSteps.length }} à préparer</span></button>
     <dialog ref="panel" @close="stopVoice" @cancel="stopVoice" aria-labelledby="saytu-title" @click.self="panel.close()">
       <section class="wrap">
         <header class="flex items-center justify-between p-5">
@@ -22,6 +22,13 @@
         </header>
         <div ref="thread" class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
           <template v-if="!action">
+          <div v-if="!review" class="space-y-2 rounded-xl bg-indigo-50 p-3 text-sm text-indigo-950">
+            <button v-if="canPrepare('habits',access)" type="button" class="font-bold underline" :disabled="busy || listening || sending" @click="ask('Commande habituelle')">Habitudes d’achat et commande habituelle</button>
+            <p v-if="canPrepare('habits',access)">« Prépare la commande habituelle de Mamadou Diop »</p>
+            <p v-if="available.includes('sale') && available.includes('expense')">« Vente en caisse de deux claviers en espèces, ensuite note une dépense de 5 000 francs pour le transport par Orange Money »</p>
+            <p class="text-xs">Dictez jusqu’à cinq opérations séparées par « puis ». Chaque formulaire demande sa propre confirmation.</p>
+          </div>
+          <button type="button" class="chip" v-if="pendingSteps.length" @click="input='';action={kind:'batch'}">Revenir aux opérations à préparer</button>
           <VoiceMemory v-if="!review" :access="access" />
           <div v-if="!history.length && !review" class="card">
             <strong>Bonjour {{ displayName }}</strong>
@@ -171,6 +178,18 @@
             </div>
           </div>
           </template>
+          <section v-else-if="action.kind==='batch'" data-action class="space-y-3 rounded-xl bg-white p-4 text-sm">
+            <strong>Opérations à préparer · {{ pendingSteps.length }}</strong>
+            <p>Vérifiez chaque demande. Après chaque formulaire, rouvrez SAYTU AI pour la suite. Les demandes restantes sont effacées au rechargement.</p>
+            <div v-for="(step,index) in pendingSteps" :key="index" class="space-y-2 border-t pt-2">
+              <p>{{ index+1 }}. {{ step.text }}</p>
+              <p v-if="['sale','expense','payment'].includes(step.model.kind) && (!step.model.value || !step.model.mode)" class="text-xs font-semibold text-amber-800">À compléter · Vérifiez la quantité ou le montant et le mode de paiement.</p>
+              <button type="button" class="mr-3 rounded-lg bg-indigo-700 px-3 py-2 font-bold text-white" :disabled="busy" @click="startStep(index)">Préparer</button>
+              <button type="button" :disabled="busy" @click="discardStep(index)">Retirer</button>
+            </div>
+            <button type="button" class="text-rose-800" @click="pendingSteps=[];cancelEdit()">Abandonner la série</button>
+          </section>
+          <PurchaseHabits v-else-if="action.kind==='habits'" data-action :initial="action" :access="access" :busy="busy" @apply="applyAction" @cancel="cancelEdit" />
           <AgentRetail v-else-if="['sale','expense'].includes(action.kind)" ref="editor" data-action :initial="action" :access="access" :busy="editorBusy" @apply="applyAction" @cancel="cancelEdit" />
           <AgentPayment v-else-if="action.kind==='payment'" ref="editor" data-action :initial="action" :access="access" :busy="editorBusy" @apply="applyAction" @cancel="cancelEdit" />
           <CommercialAgent ref="editor" v-else-if="action.lines" @edit="input=action.transcript;action=null;notice='Corrigez le texte avant de renvoyer la demande.'" data-action :initial="action" :access="access" :busy="editorBusy" @apply="applyAction" @cancel="cancelEdit" />
@@ -235,6 +254,8 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/services/api'
 import { answer } from './saytuAi.mjs'
+import PurchaseHabits from './PurchaseHabits.vue'
+import { habitIntent,planOperations } from './assistantBatches.mjs'
 import VoiceMemory from './VoiceMemory.vue'
 import AgentRetail from './AgentRetail.vue'
 import AgentPayment from './AgentPayment.vue'
@@ -254,13 +275,25 @@ const props = defineProps({ home: Boolean, access: { type: Array, required: true
 const router = useRouter()
 const transfer=useAssistantTransfer()
 const action=ref(null)
+const pendingSteps=ref([])
+function discardStep(index){
+  pendingSteps.value.splice(index,1)
+  if(!pendingSteps.value.length)cancelEdit()
+}
+function startStep(index){
+  const step=pendingSteps.value[index]
+  if(!step||busy.value||!canPrepare(step.model.kind,props.access))return
+  pendingSteps.value.splice(index,1)
+  prepare(step.text,step.model)
+}
 const editor=ref(null)
 const editing=computed(()=>!!(action.value?.lines || ['payment','sale','expense'].includes(action.value?.kind)))
 const editorBusy=computed(()=>busy.value || listening.value || sending.value || consent.value || (editing.value && !!input.value.trim()))
 function cancelEdit(){
   stopVoice()
   input.value=notice.value=''
-  action.value=null
+  action.value=pendingSteps.value.length?{kind:'batch'}:null
+  if(action.value)focusSection('[data-action]')
 }
 function correctDraft(){
   if(busy.value || listening.value || sending.value || consent.value || !editing.value)return
@@ -312,7 +345,7 @@ async function applyAction(kind,payload) {
       notice.value='Ouverture annulée. La préparation reste disponible.'
       return
     }
-    action.value=null
+    action.value=pendingSteps.value.length?{kind:'batch'}:null
     panel.value?.close()
   } catch {
     transfer.cancel()
@@ -380,10 +413,12 @@ function show() {
   briefingOpen.value = false
   panel.value.showModal()
   refresh()
-  scrollDown()
+  if(action.value)focusSection('[data-action]')
+  else scrollDown()
 }
 const { longPauses, consent, listening, hint, reading, voice, microphone, dictate, read, stopVoice, conversation, sending, finish } = useAssistantVoice(input, busy, action, review, props, ask, history)
 function clear() {
+  pendingSteps.value=[]
   stopVoice()
   action.value = null
   context.value = null
@@ -467,6 +502,21 @@ async function ask(q, spoken=false, previous=context.value) {
   notice.value = ''
   try {
     correcting.value=null
+    const batch=planOperations(q,props.access)
+    if(batch){
+      if(batch.error || pendingSteps.value.length){
+        notice.value=batch.error||'Terminez la série en cours.'
+        scrollDown()
+        return
+      }
+      pendingSteps.value=batch.steps
+      input.value=''
+      action.value={kind:'batch'}
+      focusSection('[data-action]')
+      return
+    }
+    const habit=habitIntent(q)
+    if(habit){prepare(q,habit);return}
     const request=parseAction(q,context.value)
     if((request?.kind==='invoice' || request?.kind==='quote' || ['payment','sale','expense'].includes(request?.kind)) && prepare(q,request))return
     const correction = learned.recall(q,props.access)

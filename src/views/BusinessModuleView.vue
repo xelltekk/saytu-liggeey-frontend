@@ -17,7 +17,12 @@ import OrderWorkflow from '@/components/OrderWorkflow.vue'
 import { ouvrirPDF } from '@/services/pdf'
 import { businessPayload, businessColumns, applyCatalogProduct, businessPermission } from '@/utils/businessModules'
 
+import { takeAssistantDraft } from '@/components/assistantTransfer'
+import { confirmOrder } from '@/components/assistantBatches.mjs'
 const route = useRoute(), router = useRouter()
+const assistedOrder = route.params.module==='commandes_clients' && route.params.id==='nouveau' && !!route.query.assistantDraft
+const orderDraft = assistedOrder && takeAssistantDraft('order')
+const orderSent = ref(false)
 const modules = useModulesStore(), auth = useAuthStore()
 const canReadKnowledge = computed(() => modules.allows('connaissances') && businessPermission(auth.user, 'connaissances'))
 const canCreateKnowledge = computed(() => modules.allows('connaissances') && businessPermission(auth.user, 'connaissances', 'create'))
@@ -129,6 +134,11 @@ async function load() {
           shipmentClean.value = JSON.stringify(shipment.value)
         }
       }
+      if (orderDraft && key.value==='commandes_clients' && route.params.id==='nouveau' && relationAvailable('clients') && relationAvailable('produits')) {
+        data.client_id = orderDraft.client.id
+        data.titre = ('Commande habituelle · '+orderDraft.client.name).slice(0,191)
+        data.lines = orderDraft.lines
+      }
       form.value = structuredClone(data)
       clean.value = JSON.stringify(data)
       formScope = scope
@@ -137,6 +147,17 @@ async function load() {
         if (type === 'relation') await lookup(field, source, current)
       }
       if (key.value === 'commandes_clients') await lookupProducts(current)
+      if (orderDraft && current===sequence && relationAvailable('clients') && relationAvailable('produits')) {
+        const clients = choices.value.client_id ||= []
+        if (!clients.some(c=>Number(c.id)===orderDraft.client.id)) {
+          clients.push({id:orderDraft.client.id,label:orderDraft.client.name})
+        }
+        for (const line of orderDraft.lines) {
+          if (!products.value.some(p=>Number(p.id)===line.produit_id)) {
+            products.value.push({id:line.produit_id,label:line.designation,prix_vente_ht:line.prix,taux_tva:line.tva})
+          }
+        }
+      }
     }
   } catch (e) { if (current === sequence) error.value = e.response ? explain(e) : e.message }
   finally { if (current === sequence) loading.value = false }
@@ -164,15 +185,24 @@ function filterList(nextPage = 1) {
   router.push({ name: 'business-list', params: { module: key.value }, query: { client_id: route.query.client_id || undefined, suivi: followup.value || undefined, q: search.value || undefined, statut: status.value || undefined, archives: archives.value ? '1' : undefined, page: nextPage > 1 ? nextPage : undefined } })
 }
 async function save() {
-  if (saving.value || !editable.value) return
+  if (saving.value || !editable.value || orderSent.value) return
   if (portalDraft.value && !await appConfirm('Enregistrer la fiche et abandonner la réponse client non publiée ?')) return
   if (renewalDirty.value && !await appConfirm('Enregistrer la fiche sans appliquer le renouvellement saisi ?')) return
   if (shipmentDirty.value && !await appConfirm('Enregistrer la fiche sans appliquer la livraison saisie ?')) return
   saving.value = true; error.value = ''; success.value = ''
   try {
     const payload = businessPayload({ ...definition.value, fields: visibleFields.value }, form.value, record.value, requestId.value)
+    if (assistedOrder) {
+      if (!orderDraft || !activePage.value || !relationAvailable('clients') || !relationAvailable('produits') ||
+          Number(payload.client_id)!==orderDraft.client.id || payload.devise!=='XOF' || payload.statut!=='brouillon' || !payload.lines?.length) {
+        error.value='Vérifiez la préparation, le client d’origine, les articles et la devise XOF.'
+        return
+      }
+      if (!confirmOrder(orderDraft,payload)) return
+    }
     const url = `/metier/${key.value}`
     const response = record.value ? await api.put(`${url}/${record.value.id}`, payload) : await api.post(url, payload)
+    if (assistedOrder) orderSent.value = true
     clean.value = JSON.stringify(form.value)
     saving.value = false
     if (!record.value) await returnAfterCreation(listTarget())
@@ -339,6 +369,9 @@ usePageReactivation(() => { if (!detail.value) return load() })
       <div class="mt-4 flex flex-wrap items-center justify-between gap-3"><span>{{ total }} fiche(s) · Page {{ page }} / {{ lastPage }}</span><div class="flex gap-2"><button :disabled="page <= 1" @click="filterList(page - 1)">Précédent</button><button :disabled="page >= lastPage" @click="filterList(page + 1)">Suivant</button></div></div>
     </section>
     <section v-else-if="definition && detail && (record || route.params.id === 'nouveau')" class="rounded-2xl border border-cyan-200 bg-white p-5">
+      <p v-if="assistedOrder" role="status" class="my-2 rounded-xl bg-indigo-50 p-3 text-indigo-950">
+        {{ !orderDraft?'Préparation expirée. Recommencez depuis SAYTU AI.':orderSent?'Commande enregistrée.':'SAYTU AI · '+orderDraft.client.name+' · Vérifiez les articles et les tarifs avant de confirmer ce brouillon.' }}
+      </p>
       <h2 class="text-xl font-bold">{{ record?.reference || 'Nouvelle fiche' }}</h2>
       <div v-if="Object.keys(visibleRelationLinks).length" class="my-3 flex flex-wrap gap-3" aria-label="Fiches liées">
         <RouterLink v-for="(url, field) in visibleRelationLinks" :key="field" :to="url" class="action">Ouvrir {{ record.relation_labels[field] }} →</RouterLink>
@@ -370,7 +403,7 @@ usePageReactivation(() => { if (!detail.value) return load() })
       </section>
       <OrderWorkflow v-if="key === 'commandes_clients' && record?.workflow" v-show="tab === 'history'" history-only :record="record" :api="api" :editable="false" />
       <form novalidate @submit.prevent="save">
-        <fieldset :disabled="saving || !editable" class="space-y-4">
+        <fieldset :disabled="saving || !editable || orderSent || (assistedOrder && !orderDraft)" class="space-y-4">
           <div v-show="tab === 'fiche'" class="grid gap-4 md:grid-cols-2">
             <label>Statut<select v-model="form.statut" :disabled="key === 'commandes_clients' && !!record?.portal_user_id && record.statut === 'brouillon'"><option v-for="s in record ? (record.allowed_statuses || [record.statut]) : [definition.statuses[0]]" :key="s" :value="s">{{ statusText(s) }}</option></select></label>
             <label>{{ key === 'contacts' ? 'Nom complet' : 'Titre / objet' }} *<input v-model="form.titre" :disabled="lockedOrder" maxlength="191"></label>
@@ -381,7 +414,7 @@ usePageReactivation(() => { if (!detail.value) return load() })
               <select v-else-if="type === 'select'" v-model="form[field]" :disabled="lockedOrder"><option v-for="s in source" :key="s" :value="s">{{ statusText(s) }}</option></select>
               <template v-else-if="type === 'relation'">
                 <div class="flex gap-2"><input v-model="lookupText[field]" :disabled="lockedOrder" :aria-label="`Rechercher : ${label}`" placeholder="Rechercher une fiche…" @keydown.enter.prevent="lookup(field, source)"><button type="button" :disabled="lockedOrder" @click="lookup(field, source)">Chercher</button></div>
-                <select v-model="form[field]" :aria-label="label" :disabled="lockedOrder" @change="field === 'client_id' && clientChanged()"><option :value="null">— Aucun —</option><option v-if="form[field] && !(choices[field] || []).some(c => Number(c.id) === Number(form[field]))" :value="form[field]">{{ record?.relation_labels?.[field] || `Fiche #${form[field]}` }}</option><option v-for="choice in choices[field] || []" :key="choice.id" :value="choice.id">{{ choice.label }}</option></select>
+                <select v-model="form[field]" :aria-label="label" :disabled="lockedOrder || (assistedOrder && field==='client_id')" @change="field === 'client_id' && clientChanged()"><option :value="null">— Aucun —</option><option v-if="form[field] && !(choices[field] || []).some(c => Number(c.id) === Number(form[field]))" :value="form[field]">{{ record?.relation_labels?.[field] || `Fiche #${form[field]}` }}</option><option v-for="choice in choices[field] || []" :key="choice.id" :value="choice.id">{{ choice.label }}</option></select>
                 <small>30 résultats maximum ; précisez la recherche si nécessaire.</small>
               </template>
               <input v-else v-model="form[field]" :disabled="lockedOrder" :type="['date', 'email', 'tel'].includes(type) ? type : 'text'" :inputmode="type === 'money' ? 'decimal' : undefined" :maxlength="type === 'currency' ? 3 : type === 'tel' ? 40 : 191">

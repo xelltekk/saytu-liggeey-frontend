@@ -3,9 +3,10 @@ import { paymentRequest } from './agentEdits.mjs'
 import { commercialRequest } from './commercialAgent.mjs'
 const trim = value => (value || '').trim().replace(/^[,: ]+|[?.!, ]+$/g,'')
 export const labels = {sale:'Vente en caisse',expense:'Préparer une dépense',payment:'Préparer un encaissement',invoice:'Préparer une facture',client:'Créer un client',quote:'Préparer un devis',task:'Planifier une action',reminder:'Rédiger une relance'}
-export const routes = {sale:'caisse',expense:'depense-create',payment:'facture-detail',invoice:'facture-create',client:'client-create',quote:'devis-create',task:'prospection-action-create'}
+export const routes = {order:'business-detail',sale:'caisse',expense:'depense-create',payment:'facture-detail',invoice:'facture-create',client:'client-create',quote:'devis-create',task:'prospection-action-create'}
 
 export function canPrepare(kind,access) {
+  if (kind==='habits' || kind==='order')return ['factures','clients','produits'].every(k=>access.includes(k)) && (kind==='habits'||access.includes('createOrder'))
   if (kind==='sale')return access.includes('caisse')&&access.includes('sellPOS')
   if (kind==='expense')return access.includes('depenses')&&access.includes('createExpense')
   if (kind==='client') return access.includes('createClient')
