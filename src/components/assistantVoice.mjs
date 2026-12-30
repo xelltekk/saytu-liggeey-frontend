@@ -38,14 +38,14 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
     consent.value = true
   }
   function dictate(dialog=false) {
-    if (!consent.value || busy.value || (action.value && (dialog || !(action.value.lines || action.value.kind==='payment'))) || review.value) return
+    if (!consent.value || busy.value || (action.value && (dialog || !(action.value.lines || ['payment','sale','expense'].includes(action.value.kind)))) || review.value) return
     consent.value=false
     conversation.value=dialog
     turns=0
     listen()
   }
   async function listen() {
-    if (document.hidden || busy.value || (action.value && (conversation.value || !(action.value.lines || action.value.kind==='payment'))) || review.value) return stopVoice()
+    if (document.hidden || busy.value || (action.value && (conversation.value || !(action.value.lines || ['payment','sale','expense'].includes(action.value.kind)))) || review.value) return stopVoice()
     const s = {controller:new AbortController(), buffer:speechBuffer(longPauses.value), before:input.value.trimEnd()}
     session=s
     listening.value=true
@@ -83,7 +83,7 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
     sending.value=true
     release(s)
     hint.value='Transcription sur Hostinger…'
-    const module=props.access.find(k=>['dashboard','prospection','devis','factures','stock'].includes(k))
+    const module=props.access.find(k=>['dashboard','prospection','devis','factures','stock','caisse','depenses'].includes(k))
     try {
       const {data}=await api.post('/saytu-ai/transcribe',pcm,{
         signal:s.controller.signal, timeout:30000,

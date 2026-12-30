@@ -13,12 +13,14 @@ export function provideAssistantTransfer(identity,access) {
       if (!routes[kind] || !canPrepare(kind,access.value)) return null
       const id=crypto.randomUUID()
       pending={kind,id,payload}
+      // Keep the current cash register instance and its unsaved basket.
+      if(kind==='sale')return {name:routes[kind],query:{assistantSale:id,tab:'vente'}}
       if(kind==='payment')return {name:routes[kind],params:{id:payload.id},query:{assistantDraft:id,tab:'paiements'}}
       return {name:routes[kind],query:{assistantDraft:id,tab:'saisie'}}
     },
     take(kind,route) {
       if (!pending || pending.kind!==kind || route.name!==routes[kind] ||
-          route.query.assistantDraft!==pending.id || !canPrepare(kind,access.value)) return null
+          (kind==='sale'?route.query.assistantSale:route.query.assistantDraft)!==pending.id || !canPrepare(kind,access.value)) return null
       if(kind==='payment' && String(route.params?.id)!==String(pending.payload.id))return null
       const value=pending.payload
       pending=null

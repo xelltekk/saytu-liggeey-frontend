@@ -1,10 +1,13 @@
+import { retailRequest } from './retailAgent.mjs'
 import { paymentRequest } from './agentEdits.mjs'
 import { commercialRequest } from './commercialAgent.mjs'
 const trim = value => (value || '').trim().replace(/^[,: ]+|[?.!, ]+$/g,'')
-export const labels = {payment:'Préparer un encaissement',invoice:'Préparer une facture',client:'Créer un client',quote:'Préparer un devis',task:'Planifier une action',reminder:'Rédiger une relance'}
-export const routes = {payment:'facture-detail',invoice:'facture-create',client:'client-create',quote:'devis-create',task:'prospection-action-create'}
+export const labels = {sale:'Vente en caisse',expense:'Préparer une dépense',payment:'Préparer un encaissement',invoice:'Préparer une facture',client:'Créer un client',quote:'Préparer un devis',task:'Planifier une action',reminder:'Rédiger une relance'}
+export const routes = {sale:'caisse',expense:'depense-create',payment:'facture-detail',invoice:'facture-create',client:'client-create',quote:'devis-create',task:'prospection-action-create'}
 
 export function canPrepare(kind,access) {
+  if (kind==='sale')return access.includes('caisse')&&access.includes('sellPOS')
+  if (kind==='expense')return access.includes('depenses')&&access.includes('createExpense')
   if (kind==='client') return access.includes('createClient')
   if (kind==='payment') return !access.includes('salesOnly') && ['collectInvoice','factures','paiements','new-paiements'].every(k=>access.includes(k))
   if (kind==='invoice') return ['new-factures','factures','clients','produits'].every(p=>access.includes(p))
@@ -18,6 +21,8 @@ function localDate(d) {
 }
 
 export function parseAction(text,context,now=new Date()) {
+  const retail=retailRequest(text)
+  if(retail)return retail
   const payment=paymentRequest(text)
   if(payment)return payment
   const q=trim(text).replace(/^(?:saytu|saïtu|saytou|saïtou)[, ]+/i,'').replace(/^(?:peux.tu|pourrais.tu) /i,'')

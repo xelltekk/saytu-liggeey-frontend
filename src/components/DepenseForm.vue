@@ -1,5 +1,6 @@
 <template>
   <form class="space-y-4" @submit.prevent="saveDepense">
+    <p v-if="assisted" role="status" class="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-900">{{ stopReason || 'SAYTU AI · Vérifiez la catégorie, le compte et le statut. Une confirmation sera demandée.' }}</p>
     <div v-if="existingDepense" class="rounded-2xl border border-cyan-200 bg-cyan-50/80 p-4">
       <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -23,6 +24,7 @@
       <div>
         <label class="block text-sm font-medium text-gray-700 mb-1">Catégorie</label>
         <select v-model="form.categorie" class="input" required>
+          <option v-if="assisted" value="">Choisir la catégorie</option>
           <option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option>
         </select>
         <p v-if="errors.categorie" class="mt-1 text-xs text-red-600">{{ errors.categorie }}</p>
@@ -115,12 +117,15 @@
       >
         {{ deciding ? 'Traitement...' : 'Valider' }}
       </button>
-      <button type="submit" class="btn-primary" :disabled="saving || deciding">{{ saving ? 'Enregistrement...' : (isEdit ? 'Mettre à jour' : 'Enregistrer') }}</button>
+      <button type="submit" class="btn-primary" :disabled="saving || deciding || !ready || !!stopReason">{{ saving ? 'Enregistrement...' : (isEdit ? 'Mettre à jour' : 'Enregistrer') }}</button>
     </div>
   </form>
 </template>
 
 <script setup>
+import { takeAssistantDraft } from '@/components/assistantTransfer'
+import { expenseSummary } from '@/components/retailAgent.mjs'
+import { useRoute } from 'vue-router'
 import { computed, onMounted, reactive, ref } from 'vue'
 import api from '@/services/api'
 import { useToast } from '@/composables/useToast'
@@ -150,6 +155,17 @@ const saving = ref(false)
 const deciding = ref(false)
 const errors = reactive({})
 const form = reactive(defaultForm())
+const route = useRoute()
+const assisted = route.name === 'depense-create' && !!route.query.assistantDraft
+const draft = assisted && takeAssistantDraft('expense')
+const stopReason = ref(assisted && !draft ? 'Préparation expirée. Recommencez depuis SAYTU AI.' : '')
+const ready = ref(!assisted)
+if (draft) {
+  form.libelle = draft.term
+  form.montant = draft.value
+  form.mode_paiement = draft.mode
+  form.categorie = ''
+}
 
 const comptesTresorerieFiltres = computed(() => {
   const actifs = comptesTresorerie.value.filter((compte) => compte.is_active !== false)
@@ -244,6 +260,21 @@ function selectCompteParDefaut() {
 }
 
 async function saveDepense() {
+  if (saving.value || stopReason.value || !ready.value) return
+  if (assisted) {
+    if (!draft || isEdit.value || !Number.isSafeInteger(form.montant) || form.montant <= 0 ||
+        !form.libelle.trim() || !categories.value[form.categorie] || !form.date_depense) {
+      return toast.error('Vérifiez le montant, la catégorie, le motif et la date.')
+    }
+    if (form.mode_paiement !== 'especes') form.caisse_session_id = ''
+    if (!canValidate.value) form.valider_directement = false
+    const account = comptesTresorerie.value.find(c => c.id === form.tresorerie_compte_id)
+    const session = sessionsOuvertes.value.find(s => s.id === form.caisse_session_id)
+    const sessionLabel = session?.reference || (auth.user?.role === 'caissier' && form.mode_paiement === 'especes' ? 'Session de caisse active si disponible' : '')
+    if (!window.confirm(expenseSummary(form, categories.value[form.categorie],
+      account ? account.code + ' · ' + account.libelle : 'Compte par défaut du mode', sessionLabel))) return
+  }
+  let submitted = false
   saving.value = true
   Object.keys(errors).forEach((key) => delete errors[key])
   try {
@@ -251,11 +282,16 @@ async function saveDepense() {
     const endpoint = isEdit.value ? `/depenses/${props.depenseId}` : '/depenses'
     if (isEdit.value) payload.append('_method', 'PUT')
 
+    submitted = true
     const { data } = await api.post(endpoint, payload, { headers: { 'Content-Type': 'multipart/form-data' } })
+    if (assisted) stopReason.value = 'Dépense enregistrée.'
     toast.success(isEdit.value ? 'Dépense mise à jour' : 'Dépense enregistrée')
     notifications.fetchBadges()
     emit('saved', data)
   } catch (err) {
+    if (assisted && submitted && !stopReason.value && err?.response?.status !== 422) {
+      stopReason.value = 'Résultat incertain. Vérifiez les dépenses avant de recommencer.'
+    }
     const data = err?.response?.data || {}
     if (data.errors) {
       Object.entries(data.errors).forEach(([key, value]) => { errors[key] = Array.isArray(value) ? value[0] : value })
@@ -316,5 +352,10 @@ onMounted(async () => {
     loadSessionsOuvertes(),
   ])
   await loadDepense()
+  if (draft) {
+    const key = Object.keys(categories.value).find(k => categories.value[k].toLowerCase() === draft.term.toLowerCase())
+    form.categorie = key || ''
+  }
+  ready.value = true
 })
 </script>

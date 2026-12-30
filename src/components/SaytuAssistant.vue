@@ -24,6 +24,8 @@
           <template v-if="!action">
           <div v-if="!history.length && !review" class="card">
             <strong>Bonjour {{ displayName }}</strong>
+            <p v-if="available.includes('sale')" class="mt-2 text-xs">« Vente en caisse de deux claviers par Orange Money » ou « Jaay ñaar claviers ci Wave ».</p>
+            <p v-if="available.includes('expense')" class="mt-2 text-xs">« Dépense de 5 000 francs pour le transport par Wave ».</p>
             <p v-if="available.includes('payment')" class="mt-2 rounded-lg bg-indigo-50 p-2 text-xs">Paiement reçu · « Enregistre un paiement de cinquante mille francs en espèces pour le client Mamadou Diop ». Choisissez la facture, puis confirmez dans Paiements.</p>
             <p v-if="available.includes('invoice') || available.includes('quote')" class="mt-2 rounded-lg bg-teal-50 p-2 text-xs">SAYTU AI Agent · Dites « Prépare {{ available.includes('invoice')?'une facture':'un devis' }} pour Mamadou Diop avec trois ordinateurs à 250 000 francs chacun et une remise de 5 % ». Vous pourrez corriger la dictée avant de confirmer.</p>
             <p class="mt-1">Essayez « Comment encaisser une facture ? » ou « Quel est mon CA du mois ? ». Utilisez le micro pour dicter ou converser. La discussion est effacée au rechargement ou à la déconnexion.</p>
@@ -168,6 +170,7 @@
             </div>
           </div>
           </template>
+          <AgentRetail v-else-if="['sale','expense'].includes(action.kind)" ref="editor" data-action :initial="action" :access="access" :busy="editorBusy" @apply="applyAction" @cancel="cancelEdit" />
           <AgentPayment v-else-if="action.kind==='payment'" ref="editor" data-action :initial="action" :access="access" :busy="editorBusy" @apply="applyAction" @cancel="cancelEdit" />
           <CommercialAgent ref="editor" v-else-if="action.lines" @edit="input=action.transcript;action=null;notice='Corrigez le texte avant de renvoyer la demande.'" data-action :initial="action" :access="access" :busy="editorBusy" @apply="applyAction" @cancel="cancelEdit" />
           <AssistantAction v-else data-action :initial="action" :access="access" :busy="editorBusy" @apply="applyAction" @cancel="cancelEdit" />
@@ -175,7 +178,7 @@
           <p v-if="notice" role="status">{{ notice }}</p>
         </div>
         <footer v-if="!review && (!action || editing)" class="max-h-[45dvh] space-y-2 overflow-y-auto border-t bg-white p-3">
-          <p v-if="editing" class="mb-2 text-xs text-indigo-800">{{ action.kind==='payment'?'Corrigez le client, le montant ou le mode. Ex. « Montant à 20 000 » ou « Mode par Wave ».':'Ex. « Change la quantité à cinq et applique une remise de dix pour cent », « Ligne deux prix à 5 000 » ou « Client Mamadou Diop ».' }}</p>
+          <p v-if="editing" class="mb-2 text-xs text-indigo-800">{{ action.kind==='sale'?'« Produit clavier », « Quantité ñaar » ou « Mode par Wave ».':action.kind==='expense'?'« Motif transport », « Montant à 5 000 » ou « Mode par Orange Money ».':action.kind==='payment'?'Corrigez le client, le montant ou le mode. Ex. « Montant à 20 000 » ou « Mode par Wave ».':'Ex. « Change la quantité à cinq et applique une remise de dix pour cent », « Ligne deux prix à 5 000 » ou « Client Mamadou Diop ».' }}</p>
           <div v-if="!consent && !listening && !sending && !conversation && !editing && analyses.length" class="flex gap-2 overflow-x-auto pb-1">
             <button v-for="q in analyses" :key="q" class="chip shrink-0 bg-teal-50" :disabled="busy" @click="ask(q)">{{ q }}</button>
           </div>
@@ -231,6 +234,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/services/api'
 import { answer } from './saytuAi.mjs'
+import AgentRetail from './AgentRetail.vue'
 import AgentPayment from './AgentPayment.vue'
 import CommercialAgent from './CommercialAgent.vue'
 import AssistantAction from './AssistantAction.vue'
@@ -249,7 +253,7 @@ const router = useRouter()
 const transfer=useAssistantTransfer()
 const action=ref(null)
 const editor=ref(null)
-const editing=computed(()=>!!(action.value?.lines || action.value?.kind==='payment'))
+const editing=computed(()=>!!(action.value?.lines || ['payment','sale','expense'].includes(action.value?.kind)))
 const editorBusy=computed(()=>busy.value || listening.value || sending.value || consent.value || (editing.value && !!input.value.trim()))
 function cancelEdit(){
   stopVoice()
@@ -462,7 +466,7 @@ async function ask(q, spoken=false, previous=context.value) {
   try {
     correcting.value=null
     const request=parseAction(q,context.value)
-    if((request?.kind==='invoice' || request?.kind==='quote' || request?.kind==='payment') && prepare(q,request))return
+    if((request?.kind==='invoice' || request?.kind==='quote' || ['payment','sale','expense'].includes(request?.kind)) && prepare(q,request))return
     const correction = learned.recall(q,props.access)
     const filter = correction || followUp(q,history.value)
     if (filter) {

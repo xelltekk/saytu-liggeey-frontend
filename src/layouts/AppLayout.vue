@@ -733,6 +733,8 @@ const assistantAccess = computed(() => {
     if (paths.has('/factures')) allowed.push('factures')
   }
   if (['admin','gerant','comptable'].includes(role) && paths.has('/') && paths.has('/tresorerie-comptes') && paths.has('/compta/plan')) allowed.push('cashForecast')
+  if (paths.has('/caisse') && ['admin','gerant','caissier','comptable'].includes(role) && (role==='admin'||userHasPermission('caisse.create'))) allowed.push('sellPOS')
+  if (paths.has('/depenses') && (role==='admin'||userHasPermission('depenses.create'))) allowed.push('depenses','createExpense')
   if (!allowed.length) return []
   for (const key of ['agenda','paiements','produits','factures']) {
     if (!paths.has('/'+key)) continue

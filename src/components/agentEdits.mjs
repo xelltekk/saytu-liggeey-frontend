@@ -28,41 +28,58 @@ function distance(a,b){
 
 // Suggestions only. Never use phonetics for SKUs, account IDs or amounts.
 export function suggestionsFor(term,records,product){
-  const key=sound(term)
+  // Senegalese spellings and common French speech variants only influence suggestion order.
+  const phonetic=product?sound:s=>sound(s).replace(/ndiaile?/g,'nday').replace(/ndiaye?|ndiay|ndiai|njay|ndjaye?/g,'nday')
+    .replace(/dialo|jalo/g,'dyalo').replace(/gueye|geye|gey/g,'gey')
+    .replace(/d[iy]op|jop/g,'dyop').replace(/(a[iy]sat)u/g,'aisatu').replace(/^sat[ou]n?day/,'aisatunday').replace(/mba[ck]e/g,'mbake')
+  const key=phonetic(term)
   if(key.length<4 || key.length>70 || /\d/.test(term))return []
   return records.map(record=>{
     const label=product?record.libelle:record.nom
-    const names=[label,...String(label||'').split(/\s+/)].map(sound).filter(n=>n.length>=3&&n.length<=90)
+    const names=[label,...String(label||'').split(/\s+/)].map(phonetic).filter(n=>n.length>=3&&n.length<=90)
     const score=Math.min(...names.map(n=>similarityCost(key,n)))
     return {record,score}
   }).filter(x=>x.score<=0.4).sort((a,b)=>a.score-b.score).slice(0,6).map(x=>x.record)
 }
 
 export const modes={wave:'Wave',orange_money:'Orange Money',free_money:'Free Money',especes:'Espèces',virement:'Virement',cheque:'Chèque',carte_bancaire:'Carte bancaire'}
-const modeOf=s=>({wave:'wave','orange money':'orange_money','free money':'free_money',espece:'especes',especes:'especes',cash:'especes',liquide:'especes',virement:'virement',cheque:'cheque','carte bancaire':'carte_bancaire'})[plain(s)]
+const normalMode=s=>plain(s).replace(/^(?:ouaive|weave|waive|w[èe]ve)$/,'wave')
+  .replace(/^orange[, -]+(?:monnaie|monney|money)$/,'orange money').replace(/^free[, -]+(?:monnaie|monney|money)$/,'free money')
+  .replace(/^om$/,'orange money')
+const modeOf=s=>({wave:'wave','orange money':'orange_money','free money':'free_money',espece:'especes',especes:'especes',cash:'especes',liquide:'especes',virement:'virement',cheque:'cheque','carte bancaire':'carte_bancaire'})[normalMode(s)]
 const clean=s=>s.trim().replace(/[.!?]+$/,'').trim()
-function money(s){
+export function money(s){
   const raw=plain(s).replace(/\s*(?:f\s*cfa|francs?(?: cfa)?|cfa|f)$/,'')
   if(/\d\s*[-‐‑]|[-‐‑]\s*\d/.test(raw)||/[.,]\d{3}$/.test(raw)||/^-/.test(raw))return NaN
   const n=amount(raw)
   return Number.isFinite(n)&&Number.isSafeInteger(Math.round(n*100))&&Number(n.toFixed(2))===n?n:NaN
 }
 
+export function splitMode(text){
+  // Ambiguous sounds like "week" and competing payment methods require manual selection.
+  const matches=[...text.matchAll(/(?:^|[, ]+)(?:par|via|en|avec|sur|ci)\s+(wave|weave|waive|ouaive|w[èe]ve|orange[, -]+(?:money|monney|monnaie)|om|free[, -]+(?:money|monney|monnaie)|esp[eè]ces?|cash|liquide|virement|ch[eè]que|carte bancaire)(?=\s|[,.]|$)/gi)]
+  if(matches.length!==1)return {body:text,mode:''}
+  const m=matches[0]
+  const body=text.replace(m[0],' ').replace(/\s+/g,' ').trim().replace(/,$/,'')
+  if(/\b(?:wave|weave|orange money|cash|ou|via|par)\b/i.test(body))return {body:text,mode:''}
+  return {body,mode:modeOf(m[1])}
+}
+
 export function paymentRequest(text){
   const q=clean(text).replace(/^(?:saytu|saytou|saïtu)[, ]+/i,'')
-  const start=q.match(/^(?:encaisse[rz]?|(?:enregistre[rz]?|angiste|prépare[rz]?|prepare[rz]?) (?:un |le |l.)?(?:paiement|encaissement|règlement|reglement)(?: de)?)\b[, ]*/i)
+  const start=q.match(/^(?:encaisse[rz]?|fay na|(?:enregistre[rz]?|angist(?:e|re),?|prépare[rz]?|prepare[rz]?) (?:un |le |l.)?(?:paiement|encaissement|règlement|reglement)(?: de)?)\b[, ]*/i)
   // A garbled opening may only open a blank editor, never infer the payment details.
   if(!start){
+    // Incomplete speech is never evidence that money was received.
+    if (/^(?:fay|fait) \d.*francs?\b.*(?:wave|orange|free money)/i.test(q)) {
+      const hint=q.match(/\b(?:pour|pourraient)\s+([\p{L} ’'-]{4,70})$/iu)
+      return {kind:'payment',term:hint?.[1]||'',value:'',mode:'',transcript:text}
+    }
     if(/^(?:enqu[eé]s?|en cas) \d.*francs?\b/i.test(q))return {kind:'payment',term:'',value:'',mode:'',transcript:text}
     return
   }
-  let body=q.slice(start[0].length)
-  const result={kind:'payment',term:'',value:'',mode:'',transcript:text}
-  const mode=body.match(/\s+(?:par|via|en|avec|sur)\s+(wave|orange money|free money|esp[eè]ces?|cash|liquide|virement|ch[eè]que|carte bancaire)(?=\s|[,.]|$)/i)
-  if(mode){
-    result.mode=modeOf(mode[1])
-    body=body.replace(mode[0],'')
-  }
+  const {body,mode}=splitMode(q.slice(start[0].length))
+  const result={kind:'payment',term:'',value:'',mode,transcript:text}
   const m=body.match(/^(.+?)[, ]+(?:pour|de|sur|du|chez)\s+(?:(?:la |le )?(?:facture|client)\s+)?(.+)$/i)
   const n=money(m?m[1]:body)
   if(n>0)result.value=n

@@ -1,5 +1,17 @@
 <template>
   <div class="caisse-page space-y-4">
+    <section v-if="proposedSale || agentSession || saleWarning" class="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-950" role="status">
+      <strong>SAYTU AI · Vente en caisse</strong>
+      <template v-if="proposedSale">
+        <p>{{ proposedSale.value }} × {{ proposedSale.product.libelle }} · {{ modePaiementLabel(proposedSale.mode) }}</p>
+        <p v-if="!session">Ouvrez une session de caisse pour continuer.</p>
+        <p v-else-if="panier.length">Terminez ou videz le panier actuel avant de reprendre cette proposition.</p>
+        <button type="button" class="btn-primary mr-2 mt-2" :disabled="!session || !!panier.length || saving || checkingSale || saleLocked" @click="applySale">Ajouter au panier</button>
+        <button type="button" :disabled="checkingSale" @click="proposedSale=null">Ignorer</button>
+      </template>
+      <p v-if="agentSession">Vérifiez le ticket. Une confirmation sera demandée avant encaissement.</p>
+      <p v-if="saleWarning" class="text-amber-900">{{ saleWarning }}</p>
+    </section>
     <div class="caisse-summary">
       <div class="min-w-0">
         <p class="text-xs font-black uppercase tracking-[0.18em] text-[color:var(--saytu-primary,#2563eb)]">Caisse</p>
@@ -599,7 +611,7 @@
               <div v-if="monnaieARendre > 0" class="flex justify-between text-blue-700"><span>Monnaie &agrave; rendre</span><strong>{{ formatPrice(monnaieARendre) }}</strong></div>
             </div>
 
-            <button class="mt-4 w-full rounded-2xl bg-violet-600 px-5 py-3 text-base font-black text-white shadow-xl shadow-violet-200 transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:bg-violet-300" :disabled="saving || panier.length === 0 || Math.abs(ecartEncaissement) > 0.01" @click="encaisserVente">
+            <button class="mt-4 w-full rounded-2xl bg-violet-600 px-5 py-3 text-base font-black text-white shadow-xl shadow-violet-200 transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:bg-violet-300" :disabled="saving || saleLocked || checkingSale || panier.length === 0 || Math.abs(ecartEncaissement) > 0.01" @click="encaisserVente">
               <span v-if="saving">Encaissement...</span>
               <span v-else>Encaisser</span>
             </button>
@@ -1243,12 +1255,34 @@ import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { ouvrirPDF } from '@/services/pdf'
 import { telechargerCSV } from '@/services/exports'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { hasAnyRole } from '@/utils/access'
 
 const toast = useToast()
 const auth = useAuthStore()
+import { useAssistantTransfer } from '@/components/assistantTransfer'
+import { saleSummary, validItem } from '@/components/retailAgent.mjs'
 const route = useRoute()
+const cashierRouter = useRouter()
+const transfer = useAssistantTransfer()
+const proposedSale = ref(null)
+const agentSession = ref(null)
+const saleWarning = ref('')
+const checkingSale = ref(false)
+const saleLocked = ref(false)
+function receiveSale() {
+  if (!route.query.assistantSale || route.name !== 'caisse') return
+  proposedSale.value = transfer?.take('sale', route)
+  if (!proposedSale.value) saleWarning.value = 'Proposition expirée. Recommencez depuis SAYTU AI.'
+}
+watch(() => route.query.assistantSale, receiveSale, { immediate: true })
+if (transfer) watch(transfer.identity, () => {
+  proposedSale.value = null
+  if (agentSession.value) {
+    saleLocked.value = true
+    saleWarning.value = 'Accès modifié. Videz le panier et recommencez.'
+  }
+}, { flush: 'sync' })
 const todayIso = () => new Date().toISOString().slice(0, 10)
 const hardwareConfigStorageKey = 'saytu:caisse:hardware-config'
 const loading = ref(false)
@@ -1936,7 +1970,7 @@ let lastScannerAt = 0
 let scannerResetTimer = null
 
 function handleGlobalScannerKeydown(event) {
-  if (!hardwareConfig.captureScanner || activeCaisseTab.value !== 'vente') return
+  if (cashierRouter.currentRoute.value.name !== 'caisse' || saving.value || checkingSale.value || !hardwareConfig.captureScanner || activeCaisseTab.value !== 'vente') return
   if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return
   if (showTicketPreview.value || showRefundModal.value || showCancelModal.value) return
 
@@ -2022,6 +2056,13 @@ function retirerDuPanier(produitId) {
   panier.value = panier.value.filter(l => l.produit_id !== produitId)
 }
 
+watch(() => panier.value.length, count => {
+  if (!count && agentSession.value && !saving.value) {
+    agentSession.value = null
+    saleLocked.value = false
+    reinitialiserEncaissements()
+  }
+})
 function viderPanier() {
   panier.value = []
 }
@@ -2126,7 +2167,45 @@ function totalLigne(ligne) {
   return htRemise
 }
 
+async function checkSaleItem(id, reference, libelle, price, quantity) {
+  const { data } = await api.get('/caisse/produits', { params: { search: reference || libelle } })
+  const item = data.find(p => p.id === id)
+  if (!validItem(item, quantity) || item.libelle !== libelle || Number(item.prix_vente_ht) !== price) {
+    throw new Error('Article, prix ou stock modifié. Reprenez la vente.')
+  }
+  return item
+}
+
+async function applySale() {
+  const draft = proposedSale.value
+  const id = session.value?.id
+  if (!id || !draft || saving.value || checkingSale.value || saleLocked.value || panier.value.length) return
+  checkingSale.value = true
+  saleWarning.value = ''
+  try {
+    const p = draft.product
+    const item = await checkSaleItem(p.id, p.reference, p.libelle, p.price, draft.value)
+    if (session.value?.id !== id || panier.value.length || proposedSale.value !== draft || saving.value) return
+    if (posForm.client_id || posForm.client_nom || posForm.client_telephone || posForm.document_type !== 'ticket' ||
+        encaissements.value.length !== 1 || encaissements.value[0].reference_paiement || Number(encaissements.value[0].montant)) {
+      saleWarning.value = 'Une saisie est déjà en cours. Terminez-la avant d’ajouter cette proposition.'
+      return
+    }
+    ajouterAuPanier(item)
+    if (!panier.value.length) return
+    panier.value[0].quantite = draft.value
+    encaissements.value = [creerEncaissement(totauxPanier.value.ttc, draft.mode)]
+    agentSession.value = id
+    proposedSale.value = null
+    activeCaisseTab.value = 'vente'
+  } catch {
+    saleWarning.value = 'Vérification impossible. Contrôlez le prix, le stock et la référence.'
+  } finally { checkingSale.value = false }
+}
+
 async function encaisserVente() {
+  if (saving.value || checkingSale.value || saleLocked.value || !panier.value.length) return
+  let submitted = false
   if (posForm.document_type === 'facture' && !posForm.client_nom.trim()) {
     toast.error('Renseignez le nom du client pour generer une facture')
     return
@@ -2139,7 +2218,24 @@ async function encaisserVente() {
 
   saving.value = true
   try {
+    if (agentSession.value) {
+      const snapshot = () => JSON.stringify([panier.value, encaissements.value, posForm, session.value?.id])
+      const previous = snapshot()
+      const { data } = await api.get('/caisse/active')
+      if (!data.session?.id || data.session.id !== agentSession.value || session.value?.id !== agentSession.value) {
+        return toast.error('Session modifiée. Reprenez la vente.')
+      }
+      try {
+        for (const row of [...panier.value]) {
+          await checkSaleItem(row.produit_id, row.reference, row.libelle, row.prix_ht, row.quantite)
+        }
+      } catch { return toast.error('Vérifiez le stock et les prix avant de reprendre la vente.') }
+      if (saleLocked.value || cashierRouter.currentRoute.value.name !== 'caisse' || snapshot() !== previous || activeCaisseTab.value !== 'vente') return toast.error('Panier modifié. Vérifiez à nouveau.')
+      if (!window.confirm(saleSummary(panier.value, encaissements.value, totauxPanier.value.ttc,
+        posForm.client_nom, data.session.reference, modePaiementLabel))) return
+    }
     const premierPaiement = encaissements.value[0]
+    submitted = true
     const { data } = await api.post('/caisse/vente', {
       client_id: posForm.client_id || undefined,
       client_nom: posForm.client_nom.trim() || undefined,
@@ -2158,6 +2254,10 @@ async function encaisserVente() {
         remise_pourcent: l.remise_pourcent || 0,
       })),
     })
+    if (agentSession.value) {
+      saleLocked.value = true
+      saleWarning.value = 'Vente enregistrée. Vérifiez le journal avant toute nouvelle saisie.'
+    }
     toast.success(`Vente ${data.ticket.numero} encaissee`)
     if (posForm.document_type === 'facture') {
       if (data.facture?.id) {
@@ -2174,10 +2274,19 @@ async function encaisserVente() {
       }
     }
     viderPanier()
+    if (agentSession.value) {
+      agentSession.value = null
+      saleLocked.value = false
+      saleWarning.value = ''
+    }
     Object.assign(posForm, { client_id: null, client_nom: '', client_telephone: '', mode_paiement: 'especes', reference_paiement: '', document_type: 'ticket' })
     reinitialiserEncaissements()
     await loadCaisse()
   } catch (e) {
+    if (agentSession.value && submitted && e.response?.status !== 422) {
+      saleLocked.value = true
+      saleWarning.value = 'Vérifiez le journal avant de recommencer. Videz ce panier pour sortir de la préparation.'
+    }
     toast.error(e.response?.data?.errors?.stock?.[0] || e.response?.data?.errors?.caisse?.[0] || e.response?.data?.message || 'Vente impossible')
   } finally {
     saving.value = false
