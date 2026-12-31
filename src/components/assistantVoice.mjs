@@ -3,6 +3,7 @@ import api from '@/services/api'
 import captureUrl from './speechCapture.js?url&no-inline'
 import { speechBuffer, voiceText } from './assistantAudio.mjs'
 import { normalizeVoice } from './voiceCommands.mjs'
+import { microphoneError } from './voiceDiagnostics.mjs'
 
 export function useAssistantVoice(input, busy, action, review, props, ask, history) {
   const longPauses = ref(false)
@@ -51,16 +52,28 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
     listening.value=true
     hint.value='Autorisez le microphone…'
     s.timer=setTimeout(()=>{ if (session===s) stopVoice('Délai dépassé. Réessayez.') },30000)
+    let phase='context'
     try {
       s.ctx = new AudioContext()
       await s.ctx.resume()
       if (session!==s) return
+      phase='module'
       await s.ctx.audioWorklet.addModule(captureUrl)
       if (session!==s) return
+      phase='device'
       const stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
       if (session!==s) return stream.getTracks().forEach(t=>t.stop())
       s.stream=stream
+      phase='capture'
+      const track=stream.getAudioTracks()[0]
+      if(!track || track.readyState==='ended')return stopVoice(microphoneError({name:'NotFoundError'},'device'))
+      track.onended=()=>{
+        if(session===s && listening.value)stopVoice('Microphone déconnecté. Rebranchez-le puis relancez la dictée.')
+      }
       const node=s.node=new AudioWorkletNode(s.ctx,'saytu-capture')
+      node.onprocessorerror=()=>{
+        if(session===s && listening.value)stopVoice(microphoneError(null,'capture'))
+      }
       s.ctx.createMediaStreamSource(stream).connect(node)
       node.connect(s.ctx.destination)
       hint.value='Je vous écoute…'
@@ -71,7 +84,7 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
         else if (state==='silence') stopVoice('Aucune parole détectée. Micro coupé.')
       }
     } catch (e) {
-      if (session===s) stopVoice(e.name==='NotAllowedError'?'Accès au micro refusé. Vérifiez les autorisations.':'Micro indisponible. Réessayez ou écrivez votre demande.')
+      if (session===s) stopVoice(microphoneError(e,phase))
     }
   }
   async function finish() {

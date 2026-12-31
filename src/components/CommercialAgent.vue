@@ -56,6 +56,7 @@ import VoiceAlias from './VoiceAlias.vue'
 import { aliasOptions } from './voiceMemory.mjs'
 import api from '@/services/api'
 import { correction, suggestionsFor } from './agentEdits.mjs'
+import { compatibleModels, productAlternatives } from './productVoice.mjs'
 import { commercialPayload, stockCount, exactRecord } from './commercialAgent.mjs'
 import { canPrepare } from './assistantActions.mjs'
 
@@ -100,9 +101,20 @@ async function search(row){
     const load=async search=>(await api.get(product?'/produits':'/clients',{params:{search,per_page:20,...(product?{actifs_seulement:1}:{})}})).data
     let result=await load(term)
     if(row.version!==version)return
-    if(product && Number(result.total)===0 && /^[a-zÀ-ÿ]{4,}s$/i.test(term))result=await load(term.slice(0,-1))
+    if(product){
+      result.data=result.data.filter(record=>compatibleModels(term,record))
+      if(!result.data.length){
+        const options=await productAlternatives(term,async q=>(await load(q)).data,()=>row.version===version)
+        if(row.version!==version)return
+        if(options.length){
+          row.options=options
+          row.message='Articles proches. Vérifiez le modèle et choisissez la référence.'
+          return
+        }
+      }
+    }
     if(row.version!==version)return
-    if(Number(result.total)===0 && term.length>=4 && term.length<=70 && !/\d/.test(term)){
+    if(!product && Number(result.total)===0 && term.length>=4 && term.length<=70 && !/\d/.test(term)){
       // Bounded fallback on already authorised records. Keep only display fields and never auto-select.
       const {data}=await api.get(product?'/produits':'/clients',{params:{per_page:80,...(product?{actifs_seulement:1}:{})}})
       if(row.version!==version)return

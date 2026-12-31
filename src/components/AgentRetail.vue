@@ -34,7 +34,8 @@ import { ref,computed,onMounted } from 'vue'
 import VoiceAlias from './VoiceAlias.vue'
 import { aliasOptions } from './voiceMemory.mjs'
 import api from '@/services/api'
-import { modes,suggestionsFor } from './agentEdits.mjs'
+import { modes } from './agentEdits.mjs'
+import { compatibleModels, productAlternatives } from './productVoice.mjs'
 import { canPrepare } from './assistantActions.mjs'
 import { retailCorrection,validItem } from './retailAgent.mjs'
 const props=defineProps({initial:Object,access:Array,busy:Boolean})
@@ -71,9 +72,11 @@ async function search(){
   const load=async search=>(await api.get('/caisse/produits',{params:{search}})).data
   try{
     const query=term.value.trim()
-    let data=await load(query)
-    if(!data.length && token===version && /^[a-zÀ-ÿ]{4,}s$/i.test(query))data=await load(query.slice(0,-1))
-    if(!data.length && token===version && query.length>=4 && !/\d/.test(query))data=suggestionsFor(query,await load(query.slice(0,2)),true)
+    let data=(await load(query)).filter(row=>compatibleModels(query,row))
+    if(!data.length){
+      data=await productAlternatives(query,load,()=>token===version)
+      if(token===version && data.length)message.value='Articles proches. Vérifiez le modèle et choisissez la référence.'
+    }
     if(token!==version)return
     options.value=data
     if(!data.length)message.value='Aucun article trouvé. Précisez le nom ou le code.'

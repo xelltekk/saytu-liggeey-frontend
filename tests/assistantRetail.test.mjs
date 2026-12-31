@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { readFileSync } from 'node:fs'
 import * as vue from 'vue'
+import * as products from '../src/components/productVoice.mjs'
 import * as edits from '../src/components/agentEdits.mjs'
 import * as retail from '../src/components/retailAgent.mjs'
 import {parseAction,canPrepare,routes} from '../src/components/assistantActions.mjs'
@@ -117,7 +118,7 @@ test('Simulation Vue de la dictée à la sélection explicite',async()=>{
   for(const q of ['Jaay ñaar claviers ci Wave','Dépense de cinq mille francs pour le transport par OM']){
     const initial=parseAction(q),events=[]
     let mount
-    const ctx={...vue,...retail,...edits,canPrepare,onMounted:fn=>mount=fn,defineExpose(){},
+    const ctx={...vue,...retail,...edits,...products,canPrepare,onMounted:fn=>mount=fn,defineExpose(){},
       defineProps:()=>({initial,access:['caisse','sellPOS','depenses','createExpense']}),
       defineEmits:()=>((...args)=>events.push(args)),api:{get:async()=>({data:[item]})}}
     const script=read('components/AgentRetail.vue').split('<script setup>')[1].split('</script>')[0].replace(/^import .*$/gm,'')
