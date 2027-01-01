@@ -11,6 +11,7 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
   const listening = ref(false), consent = ref(false), hint = ref('')
   const reading = shallowRef(null), voice = shallowRef(null)
   const conversation = ref(false), sending = ref(false)
+  const testing=ref(false), level=ref(0)
   let session, utterance, turns = 0, nextTurn
   const voices = () => { voice.value = synth?.getVoices().find(v => v.localService && /^fr(-|_|$)/i.test(v.lang)) }
   function release(s) {
@@ -21,6 +22,8 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
     s.stream = s.node = s.ctx = null
   }
   function stopVoice(message='') {
+    testing.value=false
+    level.value=0
     clearTimeout(nextTurn)
     const last = session
     session = null
@@ -39,15 +42,26 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
     consent.value = true
   }
   function dictate(dialog=false) {
-    if (!consent.value || busy.value || (action.value && (dialog || !(action.value.lines || ['payment','sale','expense'].includes(action.value.kind)))) || review.value) return
+    if (!consent.value || busy.value || (action.value && (dialog || !(action.value.lines || ['habits','payment','sale','expense'].includes(action.value.kind)))) || review.value) return
     consent.value=false
     conversation.value=dialog
     turns=0
     listen()
   }
-  async function listen() {
-    if (document.hidden || busy.value || (action.value && (conversation.value || !(action.value.lines || ['payment','sale','expense'].includes(action.value.kind)))) || review.value) return stopVoice()
-    const s = {controller:new AbortController(), buffer:speechBuffer(longPauses.value), before:input.value.trimEnd()}
+  function testMicro(){
+    if(!consent.value || busy.value)return
+    consent.value=false
+    testing.value=true
+    listen()
+  }
+  function confirmVoice(onTranscript){
+    if(!consent.value || busy.value || !action.value || input.value.trim())return
+    consent.value=false
+    listen(onTranscript)
+  }
+  async function listen(onTranscript) {
+    if (document.hidden || busy.value || (action.value && (conversation.value || !(action.value.lines || ['habits','payment','sale','expense'].includes(action.value.kind)))) || review.value) return stopVoice()
+    const s = {onTranscript,local:testing.value,controller:new AbortController(), buffer:speechBuffer(longPauses.value), before:input.value.trimEnd()}
     session=s
     listening.value=true
     hint.value='Autorisez le microphone…'
@@ -76,9 +90,17 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
       }
       s.ctx.createMediaStreamSource(stream).connect(node)
       node.connect(s.ctx.destination)
-      hint.value='Je vous écoute…'
+      let frames=0, audible=0
+      hint.value=s.local?'Parlez pendant trois secondes. Test local sans envoi.':'Je vous écoute…'
       node.port.onmessage=({data})=>{
         if (session!==s || sending.value) return
+        if(s.local){
+          const rms=Math.sqrt(data.reduce((sum,x)=>sum+x*x,0)/Math.max(1,data.length))
+          level.value=Math.min(100,Math.round(rms*800))
+          if(rms>0.008)audible++
+          if(++frames>=30)stopVoice(audible>=3?'Signal détecté. Micro coupé. Aucun son envoyé.':'Signal trop faible. Vérifiez l’entrée audio et le volume du micro. Aucun son envoyé.')
+          return
+        }
         const state=s.buffer.push(data)
         if (state==='finish') finish()
         else if (state==='silence') stopVoice('Aucune parole détectée. Micro coupé.')
@@ -90,6 +112,7 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
   async function finish() {
     const s=session
     if (!s || !listening.value) return
+    if(s.local)return stopVoice('Test interrompu. Aucun son envoyé.')
     const pcm=s.buffer.audio()
     if (!pcm) return stopVoice('Parole trop courte ou inaudible. Rapprochez-vous du micro et réessayez.')
     listening.value=false
@@ -105,6 +128,10 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
       if (session!==s) return
       const words=data.text?.trim()
       if (!words) return stopVoice('Aucune parole reconnue.')
+      if(s.onTranscript){
+        stopVoice()
+        return s.onTranscript(words)
+      }
       const text=[s.before,words].filter(Boolean).join(' ')
       if (text.length>500) return stopVoice('Dictée trop longue. Réessayez plus brièvement.')
       if (!conversation.value) {
@@ -156,5 +183,5 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
   watch(busy,v=>{ if (v && !session?.answering) stopVoice() },{flush:'sync'})
   onMounted(()=>{ voices(); synth?.addEventListener('voiceschanged',voices); document.addEventListener('visibilitychange',hide); window.addEventListener('pagehide',stopVoice) })
   onBeforeUnmount(()=>{ stopVoice(); synth?.removeEventListener('voiceschanged',voices); document.removeEventListener('visibilitychange',hide); window.removeEventListener('pagehide',stopVoice) })
-  return {longPauses,consent,listening,hint,reading,voice,microphone,dictate,read,stopVoice,conversation,sending,finish}
+  return {testMicro,testing,level,confirmVoice,longPauses,consent,listening,hint,reading,voice,microphone,dictate,read,stopVoice,conversation,sending,finish}
 }

@@ -46,7 +46,7 @@ test('Commande modifiable et transfert unique lié au formulaire',()=>{
 })
 test('Un changement de client invalide la suggestion précédente',async()=>{
   const events=[],pending={}
-  const ctx={...vue,...actions,...batches,defineProps:()=>({access,initial:{term:'Mamadou'}}),defineEmits:()=>((...args)=>events.push(args)),onMounted(){},
+  const ctx={...vue,...actions,...batches,defineExpose(){},defineProps:()=>({access,initial:{term:'Mamadou'}}),defineEmits:()=>((...args)=>events.push(args)),onMounted(){},
     api:{post:(_,params)=>new Promise(resolve=>pending[params.client_id]=resolve)}}
   const script=read('components/PurchaseHabits.vue').split('<script setup>')[1].split('</script>')[0].replace(/^import .*$/gm,'')
   vm.runInNewContext(script+';this.state={selected,items,history}',ctx)

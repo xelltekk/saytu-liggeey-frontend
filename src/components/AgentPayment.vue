@@ -96,7 +96,8 @@ function correct(text){
   if(patch.value)value.value=patch.value
   return true
 }
-defineExpose({correct})
+function dialogue(){return {kind:'payment',term:term.value,selected:selected.value,options:options.value,loading:loading.value,value:value.value,mode:mode.value,draft:draft.value}}
+defineExpose({correct,dialogue})
 function open(){
   if(!props.busy && draft.value)emit('apply','payment',draft.value)
 }

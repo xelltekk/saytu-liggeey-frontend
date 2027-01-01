@@ -1,3 +1,4 @@
+import { amount } from './commercialAgent.mjs'
 import { suggestionsFor } from './agentEdits.mjs'
 
 const clean = text => String(text ?? '').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'')
@@ -13,7 +14,14 @@ export function compatibleModels(query, row) {
 
 // Only propose alternatives from this module's authorised catalogue. Never select them.
 export async function productAlternatives(query, load, current) {
-  const term = clean(query)
+  const term = clean(query).replace(/\b(?:mi kro|my kro|mi cro|mikros?|mycros?)\b/g,'micro')
+    .replace(/\b(?:cla vie|cla vier|kla vie|klavie|clavie|klaviers?)\b/g,'clavier')
+    .replace(/\b(?:imprimente|inprimante|impri mante)\b/g,'imprimante')
+    .replace(/\b(?:ordi nateur|ordinater|ordis?)\b/g,'ordinateur')
+    .replace(/\b([a-z]) ((?:(?:un|deux|trois|quatre|cinq|six|sept|huit|neuf) )?cents?(?: [a-z ]+)?)$/, (all,letter,words)=>{
+      const n=amount(words)
+      return Number.isSafeInteger(n)?letter+n:all
+    })
   if (!current() || term.length < 4 || term.length > 70) return []
   const parts = term.split(' ')
   const words = parts.filter(w=>!/\d/.test(w))
@@ -26,7 +34,7 @@ export async function productAlternatives(query, load, current) {
     if (!current()) return []
     const rows = await load(search)
     if (!current()) return []
-    const eligible = rows.filter(row=>compatibleModels(query,row))
+    const eligible = rows.filter(row=>compatibleModels(term,row))
     const matches = eligible.filter(row=>{
       const names = clean(row.libelle).split(' ').map(phonetic)
       return words.every(w=>names.includes(phonetic(w)))
@@ -34,7 +42,8 @@ export async function productAlternatives(query, load, current) {
     if (matches.length) return matches.slice(0,6)
     if (search===anchor) {
       const name = words.join(' ')
-      return suggestionsFor(name,eligible,true)
+      const labels=eligible.map(record=>({record,libelle:clean(record.libelle).split(' ').filter(w=>!/[0-9]/.test(w)).join(' ')}))
+      return suggestionsFor(name,labels,true).map(x=>x.record)
     }
   }
   return []

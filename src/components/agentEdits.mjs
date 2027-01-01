@@ -31,13 +31,16 @@ export function suggestionsFor(term,records,product){
   // Senegalese spellings and common French speech variants only influence suggestion order.
   const phonetic=product?sound:s=>sound(s).replace(/ndiaile?/g,'nday').replace(/ndiaye?|ndiay|ndiai|njay|ndjaye?/g,'nday')
     .replace(/dialo|jalo/g,'dyalo').replace(/gueye|geye|gey/g,'gey')
-    .replace(/d[iy]op|jop/g,'dyop').replace(/(a[iy]sat)u/g,'aisatu').replace(/^sat[ou]n?day/,'aisatunday').replace(/mba[ck]e/g,'mbake')
+    .replace(/d[iy]op|jop/g,'dyop').replace(/mamad[ou]|mamd[ou]/g,'mamadu').replace(/fatumat[au]|fatumata/g,'fatumata').replace(/sise|cise/g,'sise').replace(/xadi|kadi/g,'kadi').replace(/(a[iy]sat)u/g,'aisatu').replace(/^sat[ou]n?day/,'aisatunday').replace(/mba[ck]e/g,'mbake')
+  const parts=s=>plain(s).split(/[\s-]+/).map(phonetic).filter(Boolean).sort().join('')
   const key=phonetic(term)
+  const ordered=product?'':parts(term)
   if(key.length<4 || key.length>70 || /\d/.test(term))return []
   return records.map(record=>{
     const label=product?record.libelle:record.nom
     const names=[label,...String(label||'').split(/\s+/)].map(phonetic).filter(n=>n.length>=3&&n.length<=90)
-    const score=Math.min(...names.map(n=>similarityCost(key,n)))
+    const reversed=!product && ordered && ordered===parts(label)
+    const score=reversed?0:Math.min(...names.map(n=>similarityCost(key,n)))
     return {record,score}
   }).filter(x=>x.score<=0.4).sort((a,b)=>a.score-b.score).slice(0,6).map(x=>x.record)
 }

@@ -194,7 +194,8 @@ function correct(text){
   if(patch.discount!=null)discount.value=patch.discount
   return true
 }
-defineExpose({correct})
+function dialogue(){return {kind,customer,lines:lines.value,draft:payload.value}}
+defineExpose({correct,dialogue})
 onMounted(()=>[customer,...lines.value].forEach(search))
 function submit(){
   if(!props.busy && payload.value)emit('apply',kind,payload.value)

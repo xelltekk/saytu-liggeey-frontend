@@ -189,7 +189,7 @@
             </div>
             <button type="button" class="text-rose-800" @click="pendingSteps=[];cancelEdit()">Abandonner la série</button>
           </section>
-          <PurchaseHabits v-else-if="action.kind==='habits'" data-action :initial="action" :access="access" :busy="busy" @apply="applyAction" @cancel="cancelEdit" />
+          <PurchaseHabits v-else-if="action.kind==='habits'" ref="editor" data-action :initial="action" :access="access" :busy="editorBusy" @apply="applyAction" @cancel="cancelEdit" />
           <AgentRetail v-else-if="['sale','expense'].includes(action.kind)" ref="editor" data-action :initial="action" :access="access" :busy="editorBusy" @apply="applyAction" @cancel="cancelEdit" />
           <AgentPayment v-else-if="action.kind==='payment'" ref="editor" data-action :initial="action" :access="access" :busy="editorBusy" @apply="applyAction" @cancel="cancelEdit" />
           <CommercialAgent ref="editor" v-else-if="action.lines" @edit="input=action.transcript;action=null;notice='Corrigez le texte avant de renvoyer la demande.'" data-action :initial="action" :access="access" :busy="editorBusy" @apply="applyAction" @cancel="cancelEdit" />
@@ -198,7 +198,14 @@
           <p v-if="notice" role="status">{{ notice }}</p>
         </div>
         <footer v-if="!review && (!action || editing)" class="max-h-[45dvh] space-y-2 overflow-y-auto border-t bg-white p-3">
-          <p v-if="editing" class="mb-2 text-xs text-indigo-800">{{ action.kind==='sale'?'« Produit clavier », « Quantité ñaar » ou « Mode par Wave ».':action.kind==='expense'?'« Motif transport », « Montant à 5 000 » ou « Mode par Orange Money ».':action.kind==='payment'?'Corrigez le client, le montant ou le mode. Ex. « Montant à 20 000 » ou « Mode par Wave ».':'Ex. « Change la quantité à cinq et applique une remise de dix pour cent », « Ligne deux prix à 5 000 » ou « Client Mamadou Diop ».' }}</p>
+          <div v-if="editing && !testing" class="rounded-xl bg-teal-50 p-2 text-xs text-teal-950" aria-live="polite">
+            <strong v-if="dialogueGuide.question">{{ dialogueGuide.question }}</strong>
+            <template v-else-if="voiceRecap">
+              <strong>Récapitulatif · {{ voiceRecap.summary }}</strong>
+              <p>Micro → Confirmer vocalement. Dites « {{ voiceRecap.phrase }} ». Le formulaire s’ouvrira sans enregistrement. Validation finale manuelle.</p>
+            </template>
+          </div>
+          <p v-if="editing && !consent && !listening" class="mb-2 text-xs text-indigo-800">{{ action.kind==='habits'?'« Client Mamadou Diop » ou « Ligne 1 quantité trois ».':action.kind==='sale'?'« Finalement mets-en trois », « Quantité ñaar » ou « Remplace Wave par Orange Money ».':action.kind==='expense'?'« Motif transport », « Montant à 5 000 » ou « Mode par Orange Money ».':action.kind==='payment'?'Corrigez le client, le montant ou le mode. Ex. « Montant à 20 000 » ou « Mode par Wave ».':'Ex. « Change la quantité à cinq et applique une remise de dix pour cent », « Ligne deux prix à 5 000 » ou « Client Mamadou Diop ».' }}</p>
           <div v-if="!consent && !listening && !sending && !conversation && !editing && analyses.length" class="flex gap-2 overflow-x-auto pb-1">
             <button v-for="q in analyses" :key="q" class="chip shrink-0 bg-teal-50" :disabled="busy" @click="ask(q)">{{ q }}</button>
           </div>
@@ -210,18 +217,21 @@
             <button v-for="q in questions" :key="q" class="chip shrink-0" :disabled="busy" @click="ask(q)">{{ q }}</button>
           </div>
           <div v-if="consent" class="rounded-xl bg-indigo-50 p-3 text-xs text-indigo-950">
-            <strong>Voix en français · 20 secondes par question</strong>
+            <strong>Voix · Français et expressions wolof · 20 secondes</strong>
+            <button type="button" class="chip bg-white ml-1" @click="testMicro">Tester mon micro · 3 s sans envoi</button>
             <label class="my-2 flex items-center gap-2"><input type="checkbox" v-model="longPauses">Attendre plus longtemps entre les mots</label>
             <p class="my-2">SAYTU transmet la voix via Infomaniak à votre serveur Hostinger pour transcription. La dictée est modifiable. En conversation, les questions sont traitées automatiquement et les réponses sont lues à haute voix.</p>
             <p v-if="voice" class="mb-2">Dites « étape clé » après une procédure numérotée pour une réponse courte si elle est disponible. Le micro se réactive après chaque réponse, jusqu’à six tours. Dites « stop » pour terminer.</p>
             <p v-else class="mb-2">Une voix française locale est nécessaire pour la conversation.</p>
+            <button v-if="editing && voiceRecap && !input.trim()" type="button" class="chip bg-teal-800 text-white" @click="approveByVoice">Confirmer vocalement · ouvrir le formulaire</button>
             <button type="button" class="chip bg-white" @click="dictate(false)">Démarrer la dictée</button>
             <button v-if="!editing && voice && !input.trim()" type="button" class="chip bg-white" @click="dictate(true)">Converser</button>
             <button type="button" class="ml-2 underline" @click="stopVoice">Annuler</button>
           </div>
           <div v-if="listening || hint || conversation || sending" class="flex flex-wrap items-center gap-2 text-xs text-indigo-800" role="status">
             <span>{{ hint }}</span>
-            <button v-if="listening" class="chip" @click="finish">Terminer la phrase</button>
+            <meter v-if="testing" aria-label="Niveau du micro" min="0" max="100" :value="level"></meter>
+            <button v-if="listening && !testing" class="chip" @click="finish">Terminer la phrase</button>
             <button v-if="conversation || sending || listening" class="chip text-rose-800" @click="stopVoice">Arrêter</button>
           </div>
           <form class="flex gap-2" @submit.prevent="!listening && !sending && !conversation && (editing ? correctDraft() : ask(input))">
@@ -257,6 +267,7 @@ import { answer } from './saytuAi.mjs'
 import PurchaseHabits from './PurchaseHabits.vue'
 import { habitIntent,planOperations } from './assistantBatches.mjs'
 import VoiceMemory from './VoiceMemory.vue'
+import { mixedRequest, guidance, answer as dialogueAnswer, recap, confirmed } from './agentDialogue.mjs'
 import AgentRetail from './AgentRetail.vue'
 import AgentPayment from './AgentPayment.vue'
 import CommercialAgent from './CommercialAgent.vue'
@@ -287,7 +298,7 @@ function startStep(index){
   prepare(step.text,step.model)
 }
 const editor=ref(null)
-const editing=computed(()=>!!(action.value?.lines || ['payment','sale','expense'].includes(action.value?.kind)))
+const editing=computed(()=>!!(action.value?.lines || ['habits','payment','sale','expense'].includes(action.value?.kind)))
 const editorBusy=computed(()=>busy.value || listening.value || sending.value || consent.value || (editing.value && !!input.value.trim()))
 function cancelEdit(){
   stopVoice()
@@ -297,7 +308,8 @@ function cancelEdit(){
 }
 function correctDraft(){
   if(busy.value || listening.value || sending.value || consent.value || !editing.value)return
-  if(!editor.value?.correct(input.value)){
+  const response=dialogueAnswer(input.value,dialogueGuide.value)
+  if(!response || !editor.value?.correct(response)){
     hint.value='Correction non reconnue. Précisez la ligne si nécessaire. Aucun changement.'
     return
   }
@@ -416,7 +428,23 @@ function show() {
   if(action.value)focusSection('[data-action]')
   else scrollDown()
 }
-const { longPauses, consent, listening, hint, reading, voice, microphone, dictate, read, stopVoice, conversation, sending, finish } = useAssistantVoice(input, busy, action, review, props, ask, history)
+const { testMicro, testing, level, confirmVoice, longPauses, consent, listening, hint, reading, voice, microphone, dictate, read, stopVoice, conversation, sending, finish } = useAssistantVoice(input, busy, action, review, props, ask, history)
+const dialogue=computed(()=>editor.value?.dialogue?.())
+const dialogueGuide=computed(()=>dialogue.value?guidance(dialogue.value):{})
+const voiceRecap=computed(()=>recap(dialogue.value?.kind,dialogue.value?.draft))
+function approveByVoice(){
+  const snapshot=voiceRecap.value, current=action.value, started=Date.now()
+  if(!snapshot || input.value.trim())return
+  confirmVoice(words=>{
+    if(current!==action.value || busy.value || input.value.trim() || Date.now()-started>45000 ||
+      !confirmed(words,snapshot,voiceRecap.value)){
+      hint.value='Confirmation non reconnue ou préparation modifiée. Aucune opération lancée.'
+      return
+    }
+    applyAction(dialogue.value.kind,dialogue.value.draft)
+  })
+}
+
 function clear() {
   pendingSteps.value=[]
   stopVoice()
@@ -502,7 +530,8 @@ async function ask(q, spoken=false, previous=context.value) {
   notice.value = ''
   try {
     correcting.value=null
-    const batch=planOperations(q,props.access)
+    const requestText=mixedRequest(q)
+    const batch=planOperations(requestText,props.access)
     if(batch){
       if(batch.error || pendingSteps.value.length){
         notice.value=batch.error||'Terminez la série en cours.'
@@ -517,7 +546,7 @@ async function ask(q, spoken=false, previous=context.value) {
     }
     const habit=habitIntent(q)
     if(habit){prepare(q,habit);return}
-    const request=parseAction(q,context.value)
+    const request=parseAction(requestText,context.value)
     if((request?.kind==='invoice' || request?.kind==='quote' || ['payment','sale','expense'].includes(request?.kind)) && prepare(q,request))return
     const correction = learned.recall(q,props.access)
     const filter = correction || followUp(q,history.value)

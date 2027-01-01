@@ -110,7 +110,8 @@ function correct(text){
 function open(){
   if(!props.busy&&draft.value)emit('apply',kind,draft.value)
 }
-defineExpose({correct})
+function dialogue(){return {kind,term:term.value,selected:product.value,options:options.value,loading:loading.value,value:value.value,mode:mode.value,draft:draft.value}}
+defineExpose({correct,dialogue})
 onMounted(search)
 </script>
 <style scoped>

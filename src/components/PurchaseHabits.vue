@@ -39,7 +39,7 @@ import {ref,computed,onMounted} from 'vue'
 import api from '@/services/api'
 import VoiceAlias from './VoiceAlias.vue'
 import {aliasOptions} from './voiceMemory.mjs'
-import {suggestionsFor} from './agentEdits.mjs'
+import {suggestionsFor,correction} from './agentEdits.mjs'
 import {canPrepare} from './assistantActions.mjs'
 import {buildOrder} from './assistantBatches.mjs'
 const props=defineProps({initial:Object,access:Array,busy:Boolean})
@@ -108,6 +108,19 @@ async function analyse(){
   }catch(e){if(id===token)notice.value=e.response?.status===422?'Sélectionnez un client identifié.':'Historique indisponible. Vérifiez vos accès.'}
   finally{if(id===token)loading.value=false}
 }
+function dialogue(){
+  return {kind:'order',selected:selected.value,options:clients.value,loading:loading.value,draft:!loading.value&&draft.value}
+}
+function correct(text){
+  if(loading.value)return false
+  const change=correction(text,items.value.length||1)
+  if(change?.customer){term.value=change.customer;search();return true}
+  const row=items.value[change?.index]
+  if(!row?.chosen || !(change.quantity>0) || Object.keys(change).length!==2)return false
+  row.quantity=change.quantity
+  return true
+}
+defineExpose({correct,dialogue})
 function open(){
   if(!props.busy&&!loading.value&&draft.value)emit('apply','order',draft.value)
 }
