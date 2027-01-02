@@ -23,6 +23,7 @@
   </div>
 </template>
 <script setup>
+import { requestConfirmation as appConfirm } from '@/composables/useConfirm'
 import { ref,computed,watch } from 'vue'
 import api from '@/services/api'
 import { validAlias } from './voiceMemory.mjs'
@@ -62,7 +63,8 @@ async function remember(){
   if(!validAlias(alias.value)||!props.record?.id||props.busy||saving.value)return
   const text=alias.value.trim()
   const current=generation
-  if(!window.confirm('Mémoriser « '+text+' » pour '+label.value+' ?\nCette association sera partagée dans votre entreprise.'))return
+  if(!await appConfirm('Mémoriser « '+text+' » pour '+label.value+' ?\nCette association sera partagée dans votre entreprise.'))return
+  if(current!==generation || saving.value || props.busy || alias.value.trim()!==text)return
   saving.value=true
   try{
     const {data}=await api.post('/saytu-ai/aliases',{operation:'remember',kind:props.kind,alias:text,target_id:props.record.id,confirmed:true})

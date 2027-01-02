@@ -30,21 +30,27 @@
     </div>
 
     <!-- Stats -->
-    <div class="stat-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 mb-4">
+    <p v-if="etatStats === 'chargement'" role="status">Chargement des paiements validés…</p>
+    <button v-else-if="etatStats === 'erreur'" class="btn-secondary" @click="loadStats">Indicateurs indisponibles · Réessayer</button>
+    <div v-else class="stat-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 mb-4">
       <button type="button" @click="applyPaiementPeriod('')" class="text-left bg-white rounded-lg border p-3 transition hover:-translate-y-0.5 hover:border-xelltekk-300 hover:shadow-sm" :class="periodCardClass('')">
-        <div class="text-xs text-gray-500 uppercase">{{ isCaissier ? 'Mes paiements' : 'Total paiements' }}</div>
+        <div class="text-xs text-gray-500 uppercase">{{ isCaissier ? 'Mes paiements validés' : 'Paiements validés' }}</div>
         <div class="text-2xl font-bold text-gray-900">{{ stats.total || 0 }}</div>
       </button>
       <button type="button" @click="applyPaiementPeriod('mois')" class="text-left bg-white rounded-lg border p-3 transition hover:-translate-y-0.5 hover:border-xelltekk-300 hover:shadow-sm" :class="periodCardClass('mois')">
-        <div class="text-xs text-gray-500 uppercase">Mois en cours</div>
+        <div class="text-xs text-gray-500 uppercase">Validés ce mois</div>
         <div class="text-xl font-bold text-blue-600">{{ formatPrice(stats.mois) }}</div>
       </button>
       <button type="button" @click="applyPaiementPeriod('annee')" class="text-left bg-white rounded-lg border p-3 transition hover:-translate-y-0.5 hover:border-xelltekk-300 hover:shadow-sm" :class="periodCardClass('annee')">
-        <div class="text-xs text-gray-500 uppercase">Année en cours</div>
+        <div class="text-xs text-gray-500 uppercase">Validés cette année</div>
         <div class="text-xl font-bold text-green-600">{{ formatPrice(stats.annee) }}</div>
       </button>
     </div>
 
+    <p v-if="filters.date_to && filters.statut === 'valide'" class="mb-3 text-sm font-medium text-slate-700">
+      Paiements validés · FCFA · {{ filters.date_from ? 'Du ' + formatDate(filters.date_from) + ' au ' : 'Jusqu’au ' }}{{ formatDate(filters.date_to) }}
+      <button class="ml-2 underline" @click="clearPeriod">Toutes les opérations</button>
+    </p>
     <div data-inline-modal-workspace></div>
 
     <div v-if="loading" class="bg-white rounded-lg p-12 text-center text-gray-500">Chargement...</div>
@@ -159,7 +165,10 @@ const auth = useAuthStore()
 const isCaissier = hasAnyRole(auth.user, 'caissier')
 const paiements = ref([])
 const { sort, toggleSort, sortIcon, sortedRows } = useTableSort('date', 'desc')
-const loading = ref(false)
+const loading = ref(true)
+const etatStats = ref('chargement')
+let versionStats = 0
+let versionListe = 0
 const exportLoading = ref(false)
 const stats = reactive({ total: 0, mois: 0, annee: 0 })
 const meta = reactive({ current_page: 1, last_page: 1, total: 0, from: 0, to: 0 })
@@ -192,15 +201,24 @@ function toInputDate(date) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
 
+// Efface le périmètre de la carte sans recharger le tableau de bord.
+function clearPeriod() {
+  Object.assign(filters, { period: '', statut: '', date_from: '', date_to: '' })
+  if (route.query.period) router.replace({ path: '/paiements', query: {} })
+  loadPaiements(1)
+}
+
 function applyPaiementPeriod(period) {
   filters.period = period
-  filters.date_to = ''
+  filters.statut = 'valide'
+  filters.search = ''
+  filters.mode_paiement = ''
+  const now = new Date()
+  filters.date_to = toInputDate(now)
 
   if (period === 'mois') {
-    const now = new Date()
     filters.date_from = toInputDate(new Date(now.getFullYear(), now.getMonth(), 1))
   } else if (period === 'annee') {
-    const now = new Date()
     filters.date_from = toInputDate(new Date(now.getFullYear(), 0, 1))
   } else {
     filters.date_from = ''
@@ -216,6 +234,7 @@ function periodCardClass(period) {
 }
 
 async function loadPaiements(page = 1) {
+  const version = ++versionListe
   loading.value = true
   try {
     const { data } = await api.get('/paiements', {
@@ -225,18 +244,37 @@ async function loadPaiements(page = 1) {
         search: filters.search || undefined,
         mode_paiement: filters.mode_paiement || undefined,
         statut: filters.statut || undefined,
+        devise: filters.statut === 'valide' && filters.date_to ? 'XOF' : undefined,
         date_from: filters.date_from || undefined,
         date_to: filters.date_to || undefined,
       },
     })
+    if (version !== versionListe) return
+    if (!Array.isArray(data?.data)) throw new Error('Paiements indisponibles')
     paiements.value = data.data
     Object.assign(meta, { current_page: data.current_page, last_page: data.last_page, total: data.total, from: data.from || 0, to: data.to || 0 })
-  } catch (e) { toast.error('Erreur de chargement') }
-  finally { loading.value = false }
+  } catch {
+    if (version !== versionListe) return
+    paiements.value = []
+    meta.total = 0
+    toast.error('Erreur de chargement des paiements')
+  } finally {
+    if (version === versionListe) loading.value = false
+  }
 }
 
 async function loadStats() {
-  try { const { data } = await api.get('/paiements-stats'); Object.assign(stats, data) } catch (e) {}
+  const version = ++versionStats
+  etatStats.value = 'chargement'
+  try {
+    const { data } = await api.get('/paiements-stats')
+    if (version !== versionStats) return
+    if (data?.total == null) throw new Error('Indicateurs indisponibles')
+    Object.assign(stats, data)
+    etatStats.value = 'pret'
+  } catch {
+    if (version === versionStats) etatStats.value = 'erreur'
+  }
 }
 
 async function exporterCSV() {
@@ -245,6 +283,7 @@ async function exporterCSV() {
     await telechargerCSV('/exports/paiements', {
       mode_paiement: filters.mode_paiement || undefined,
       statut: filters.statut || undefined,
+      devise: filters.statut === 'valide' && filters.date_to ? 'XOF' : undefined,
       date_from: filters.date_from || undefined,
       date_to: filters.date_to || undefined,
     }, 'paiements_xelltekk.csv')
@@ -284,7 +323,7 @@ async function handleDelete() {
 }
 
 function formatPrice(n) { return new Intl.NumberFormat('fr-FR').format(Math.round(n || 0))  }
-function formatDate(d) { return d ? new Date(d).toLocaleDateString('fr-FR') : '–' }
+function formatDate(d) { return d ? new Date(String(d).slice(0,10) + 'T12:00:00').toLocaleDateString('fr-FR') : '—' }
 function modeLabel(m) {
   return { virement: 'Virement', cheque: 'Chèque', especes: 'Espèces', carte_bancaire: 'CB',
     wave: '🌊 Wave', orange_money: '🟠 OM', free_money: 'Free', mobile_money: 'Mobile',
@@ -318,8 +357,15 @@ function applySearchFromRoute(search) {
 
 onMounted(() => {
   applySearchFromRoute(route.query.search)
-  if (!route.query.search) loadPaiements()
+  if (!route.query.search) {
+    if (['mois', 'annee'].includes(route.query.period)) applyPaiementPeriod(route.query.period)
+    else loadPaiements()
+  }
   loadStats()
+})
+
+watch(() => route.query.period, period => {
+  if (['mois', 'annee'].includes(period)) applyPaiementPeriod(period)
 })
 
 watch(() => route.query.search, (search) => {

@@ -23,6 +23,7 @@
 
         <select v-model="filters.suivi" @change="onSuiviSelectChange" class="input md:w-48">
           <option value="">Tous suivis</option>
+          <option value="en_cours">En cours · brouillons et envoyés</option>
           <option value="a_relancer">À relancer</option>
           <option value="acceptes_a_facturer">Acceptés à facturer</option>
           <option value="expires">Expirés</option>
@@ -53,7 +54,9 @@
       scope="Statistiques des devis avant filtre de liste" @open="filterInsight" />
 
     <!-- Stats -->
-    <div class="stat-grid grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6">
+    <p v-if="statsError" role="alert">Indicateurs indisponibles. <button class="btn-secondary" @click="loadStats">Réessayer</button></p>
+    <p v-else-if="!insightsReady" role="status">Chargement des indicateurs…</p>
+    <div v-else class="stat-grid grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6">
       <button type="button" @click="applyStatutFilter('')" class="text-left bg-white rounded-lg border p-3 transition hover:-translate-y-0.5 hover:border-xelltekk-300 hover:shadow-sm" :class="statCardClass('')">
         <div class="text-xs text-gray-500 uppercase">Total</div>
         <div class="text-2xl font-bold text-gray-900">{{ stats.total || 0 }}</div>
@@ -80,7 +83,7 @@
       </button>
     </div>
 
-    <div class="rounded-lg border border-xelltekk-100 bg-white shadow-sm">
+    <div v-if="insightsReady" class="rounded-lg border border-xelltekk-100 bg-white shadow-sm">
       <div class="flex flex-col gap-2 border-b border-xelltekk-100 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h4 class="font-semibold text-gray-900">Pilotage devis</h4>
@@ -806,6 +809,7 @@ async function loadDevis(page = 1) {
 }
 
 const insightsReady = ref(false)
+const statsError = ref(false)
 let statsRequest = 0
 function filterInsight(target) {
   filters.search = ''
@@ -816,12 +820,15 @@ function filterInsight(target) {
 async function loadStats() {
   const token = ++statsRequest
   insightsReady.value = false
+  statsError.value = false
   try {
     const { data } = await api.get('/devis/stats', { params: commercialScope.value })
     if (token !== statsRequest) return
     Object.assign(stats, data)
     insightsReady.value = true
-  } catch (e) {}
+  } catch {
+    if (token === statsRequest) statsError.value = true
+  }
 }
 
 async function exporterCSV() {

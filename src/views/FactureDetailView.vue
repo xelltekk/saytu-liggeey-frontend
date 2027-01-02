@@ -1,5 +1,11 @@
 <template>
   <div class="app-surface space-y-4">
+    <p v-if="facture?.paiement_historique" role="status" class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+      À vérifier · Montant payé conservé sans détail d’affectation. Contrôlez les justificatifs avant un nouvel encaissement.
+    </p>
+    <p v-else-if="facture?.solde_a_verifier" role="status" class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+      Solde historique à vérifier. Le reste affiché tient compte des paiements et des avoirs validés.
+    </p>
     <div class="rounded-2xl border border-sky-200 bg-white p-4 shadow-sm">
       <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div>
@@ -43,7 +49,7 @@
             {{ facture.statut === 'brouillon' ? 'Valider + envoyée' : 'Marquer envoyée' }}
           </button>
           <button
-            v-if="canManagePayments && facture.type !== 'avoir' && !['brouillon','payee','annulee'].includes(facture.statut)"
+            v-if="canEncaisser"
             type="button"
             class="btn-primary"
             @click="setTab('paiements')"
@@ -523,6 +529,8 @@ import FactureForm from '@/components/FactureForm.vue'
 import EmailActionButtons from '@/components/EmailActionButtons.vue'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
+import { useModulesStore } from '@/stores/modules'
+import { moduleContributionIsAvailable } from '@/module-system/moduleContributions.mjs'
 import { buildEmailDraft } from '@/utils/emailComposer'
 import { hasAnyRole } from '@/utils/access'
 
@@ -572,13 +580,16 @@ const isInvoiceDetailRoute = computed(() => ['facture-create', 'facture-detail']
 const formKey = computed(() => isCreate.value
   ? `new-${creatingClient.value?.id || 'none'}`
   : `facture-${facture.value?.id || route.params.id || 'loading'}`)
-const canManagePayments = computed(() => hasAnyRole(auth.user, ['admin', 'gerant', 'comptable']))
+const modules = useModulesStore()
+const canManagePayments = computed(() => hasAnyRole(auth.user, ['admin', 'gerant', 'comptable'])
+  && moduleContributionIsAvailable(modules.context, { moduleKey: 'paiements', permission: 'paiements.create' }, auth.user))
 const canValidateInvoices = computed(() => hasAnyRole(auth.user, ['admin', 'gerant', 'commercial']))
 const controle = computed(() => facture.value?.validation_controle || pilotage.value?.validation_controle || null)
 const canEncaisser = computed(() => facture.value
   && canManagePayments.value
-  && facture.value.type !== 'avoir'
-  && !['brouillon', 'payee', 'annulee'].includes(facture.value.statut)
+  && !facture.value.paiement_historique
+  && facture.value.type === 'standard'
+  && !['brouillon', 'annulee'].includes(facture.value.statut)
   && parseFloat(facture.value.reste_a_payer || 0) > 0)
 const lignesAvoirisables = computed(() => (facture.value?.lignes || []).filter(ligne => quantiteRestanteAvoir(ligne) > 0.0001))
 const canCreateAvoir = computed(() => facture.value
@@ -769,7 +780,12 @@ async function handleEncaisser() {
       if (Object.keys(encaissementForm).some(key => (encaissementForm[key] ?? '') !== (body[key] ?? ''))) {
         return toast.error('La saisie a changé. Vérifiez à nouveau.')
       }
-      if (!window.confirm(paymentSummary(draft, body.date_paiement, body.reference_paiement))) return
+      if (!await appConfirm(paymentSummary(draft, body.date_paiement, body.reference_paiement))) return
+      if (route.query.assistantDraft !== agentToken || String(route.params.id) !== String(id)
+        || !canEncaisser.value || activeTab.value !== 'paiements' || route.name !== 'facture-detail'
+        || Object.keys(encaissementForm).some(key => (encaissementForm[key] ?? '') !== (body[key] ?? ''))) {
+        return toast.error('La saisie a changé. Vérifiez à nouveau.')
+      }
     }
     submitted = true
     const { data } = await api.post(`/factures/${id}/encaisser`, body)
@@ -982,7 +998,7 @@ function actionLabel(action) {
 function canRelancer(f) {
   return Boolean(f?.client?.email)
     && f.type !== 'avoir'
-    && !['payee', 'annulee', 'brouillon'].includes(f.statut)
+    && !['annulee', 'brouillon'].includes(f.statut)
     && parseFloat(f.reste_a_payer || 0) > 0
 }
 function relanceFactureEmailDraft(f) {

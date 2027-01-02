@@ -142,8 +142,8 @@
           <strong class="ml-2 text-xelltekk-800">{{ formatPrice(prixTtc) }}</strong>
         </div>
         <div v-if="form.prix_achat_ht > 0">
-          <span class="text-gray-600">Marge :</span>
-          <strong class="ml-2" :class="margeColor">{{ margePourcentage }}%</strong>
+          <span>Marge brute HT {{ taux.brut == null ? '—' : formatPrice(taux.brut) }}</span>
+          <strong class="ml-2">Taux de marge {{ tauxHt(taux.marge) }} · Taux de marque {{ tauxHt(taux.marque) }}</strong>
         </div>
       </div>
     </fieldset>
@@ -326,7 +326,8 @@
         </button>
       </div>
 
-      <div v-if="packSummary.totalItems" class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div v-if="packSummary.incomplet" class="text-amber-800">Coût du pack incomplet, vérifiez les composants.</div>
+      <div v-else-if="packSummary.totalItems" class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div class="rounded-2xl border border-cyan-100 bg-white p-3">
           <span class="block text-xs font-black uppercase tracking-wide text-cyan-700">Composants</span>
           <strong class="mt-1 block text-xl text-slate-950">{{ packSummary.totalItems }}</strong>
@@ -366,6 +367,7 @@
 </template>
 
 <script setup>
+import { margesCatalogue, tauxHt } from '@/utils/marges.mjs'
 import FieldError from './FieldError.vue'
 import { validateCommercialDocument, validateCommercialProduct, focusInvalidField } from '@/utils/commercialValidation.mjs'
 import TaxRateSelect from './TaxRateSelect.vue'
@@ -464,13 +466,17 @@ const packSummary = computed(() => {
   return form.pack_items.reduce((summary, item) => {
     const component = selectedComponent(item)
     const quantity = Number(item.quantite || 0)
-    if (!component || quantity <= 0) return summary
+    if (!component || quantity <= 0 || !(Number(component.prix_achat_ht) > 0)) {
+      summary.incomplet = true
+      return summary
+    }
 
     summary.totalItems += 1
     summary.costHt += quantity * Number(component.prix_achat_ht || 0)
 
     return summary
   }, {
+    incomplet: false,
     totalItems: 0,
     costHt: 0,
     get margin() {
@@ -483,16 +489,7 @@ const prixTtc = computed(() => {
   return Math.round(form.prix_vente_ht * (1 + form.taux_tva / 100))
 })
 
-const margePourcentage = computed(() => {
-  if (!form.prix_achat_ht || form.prix_achat_ht === 0) return 0
-  return Math.round(((form.prix_vente_ht - form.prix_achat_ht) / form.prix_achat_ht) * 100)
-})
-
-const margeColor = computed(() => {
-  if (margePourcentage.value < 10) return 'text-red-600'
-  if (margePourcentage.value < 25) return 'text-orange-600'
-  return 'text-green-600'
-})
+const taux = computed(() => margesCatalogue([form]))
 
 const produitImagePreviewUrl = computed(() => {
   if (selectedImagePreview.value) return selectedImagePreview.value

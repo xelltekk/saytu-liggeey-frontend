@@ -1,9 +1,13 @@
 <template>
   <div class="app-surface space-y-4">
+    <p v-if="source !== 'facturation'" class="flex flex-wrap gap-3 text-sm font-semibold">
+      {{ source === 'all' ? 'Facturation et boutique' : 'Boutique uniquement' }}
+      <RouterLink class="underline" to="/factures">Revenir à la facturation</RouterLink>
+    </p>
     <!-- Filtres -->
     <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
-      <div class="flex flex-col md:flex-row gap-3">
-        <input v-model="filters.search" @input="onSearchInput" type="search" placeholder="🔍 Numéro, objet, client, email, téléphone..." class="input flex-1" />
+      <div class="flex flex-wrap gap-3">
+        <input v-model="filters.search" @input="onSearchInput" type="search" placeholder="🔍 Numéro, objet, client, email, téléphone..." class="input min-w-0 flex-1 basis-48" />
         <select v-model="filters.statut" @change="onFactureFilterChange" class="input md:w-44">
           <option value="">Tous statuts</option>
           <option value="brouillon">Brouillon</option>
@@ -28,11 +32,17 @@
       </div>
     </div>
 
+    <p v-if="filters.quick === 'soldes_a_verifier'" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+      Écart de solde, excédent ou paiement historique sans affectation. Contrôlez les justificatifs et les crédits imputés avant toute opération.
+    </p>
     <div data-inline-modal-workspace></div>
 
     <!-- Mini filtres -->
     <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-3">
-      <div class="flex flex-wrap items-center gap-2">
+      <p v-if="etatStats === 'chargement'" role="status">Chargement des indicateurs…</p>
+      <button v-else-if="etatStats === 'erreur'" class="btn-secondary" @click="loadStats">Indicateurs indisponibles · Réessayer</button>
+      <div v-else class="flex flex-wrap items-center gap-2">
+        <p class="w-full text-xs font-medium text-slate-700">Indicateurs en FCFA · Les filtres de recherche précisent la liste. Le CA brut TTC inclut les ventes validées à ce jour, avant déduction des avoirs.</p>
         <button
           v-for="chip in filterChips"
           :key="`${chip.kind}-${chip.key}`"
@@ -43,7 +53,7 @@
         >
           <span>{{ chip.label }}</span>
           <span v-if="chip.count !== null" class="rounded-full bg-white/80 px-2 py-0.5 font-black">{{ chip.count || 0 }}</span>
-          <span v-if="chip.amount !== null" class="font-black">{{ formatPrice(chip.amount) }}</span>
+          <span v-if="chip.amount != null" class="font-black">{{ formatPrice(chip.amount) }} FCFA</span>
         </button>
         <button
           v-if="hasActiveFilters"
@@ -58,6 +68,7 @@
 
     <div v-if="loading" class="bg-white rounded-lg p-12 text-center text-gray-500">Chargement...</div>
 
+    <button v-else-if="erreurListe" class="btn-secondary" @click="loadFactures(1)">Liste indisponible · Réessayer</button>
     <div v-else class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
       <div class="overflow-x-auto">
         <table class="w-full">
@@ -97,12 +108,13 @@
               <td class="px-3 py-3 text-xs text-center" :class="isEnRetard(f) ? 'text-red-600 font-semibold' : 'text-gray-600'">
                 {{ formatDate(f.date_echeance) }}
               </td>
-              <td class="px-3 py-3 text-right font-mono text-sm font-semibold text-gray-900">{{ formatPrice(f.total_ttc) }}</td>
-              <td class="px-3 py-3 text-right font-mono text-sm" :class="parseFloat(f.reste_a_payer) > 0 ? 'text-orange-700 font-semibold' : 'text-gray-400'">
-                {{ parseFloat(f.reste_a_payer) > 0 ? formatPrice(f.reste_a_payer) : '–' }}
+              <td class="px-3 py-3 text-right font-mono text-sm font-semibold text-gray-900 tabular-nums whitespace-nowrap">{{ formatPrice(f.total_ttc) }} {{ f.devise === 'XOF' ? 'FCFA' : f.devise }}</td>
+              <td class="px-3 py-3 text-right font-mono text-sm tabular-nums whitespace-nowrap" :class="parseFloat(f.reste_a_payer) > 0 ? 'text-orange-700 font-semibold' : 'text-gray-400'">
+                {{ f.type === 'avoir' || ['brouillon','annulee'].includes(f.statut) ? '—' : formatPrice(f.reste_a_payer) }}
               </td>
               <td class="px-3 py-3 text-center">
-                <span class="badge text-[10px]" :class="statutBadge(commercialStatus(f))">{{ statutLabel(commercialStatus(f)) }}</span>
+                <span v-if="Number(f.paiement_historique)" class="block text-xs font-semibold text-amber-800">À vérifier · paiement historique</span>
+                <span class="badge text-xs font-semibold" :class="statutBadge(commercialStatus(f))">{{ statutLabel(commercialStatus(f)) }}</span>
               </td>
               <td class="px-3 py-3 text-right">
                 <div class="flex flex-wrap justify-end gap-2">
@@ -149,7 +161,7 @@
                   Marquer envoyée
                 </button>
                 <button
-                  v-if="canManagePayments && f.type !== 'avoir' && !['brouillon','payee','annulee'].includes(f.statut)"
+                  v-if="canManagePayments && f.type === 'standard' && !Number(f.paiement_historique) && Number(f.reste_a_payer) > 0 && !['brouillon','annulee'].includes(f.statut)"
                   @click="openEncaisser(f)"
                   class="text-emerald-700 hover:text-emerald-900 mr-2 text-sm font-medium"
                   title="Encaisser un paiement"
@@ -157,7 +169,7 @@
                   Encaisser
                 </button>
                 <button
-                  v-if="canManagePayments && f.type !== 'avoir' && !['brouillon','payee','annulee'].includes(f.statut)"
+                  v-if="canManagePayments && f.type === 'standard' && !Number(f.paiement_historique) && Number(f.reste_a_payer) > 0 && !['brouillon','annulee'].includes(f.statut)"
                   @click="openMarquerPayee(f)"
                   class="text-green-600 hover:text-green-800 mr-2"
                   title="Marquer comme payée"
@@ -165,7 +177,7 @@
                   ✅
                 </button>
                 <button
-                  v-if="f.type !== 'avoir' && !['payee','annulee'].includes(f.statut) && !parseFloat(f.montant_paye)"
+                  v-if="f.type !== 'avoir' && !['payee','annulee'].includes(f.statut) && !parseFloat(f.montant_paye) && Number(f.reste_a_payer) > 0"
                   @click="openAnnuler(f)"
                   class="text-orange-600 hover:text-orange-800 mr-2"
                   title="Annuler la facture"
@@ -250,6 +262,8 @@ import SortableTh from '@/components/SortableTh.vue'
 import { useToast } from '@/composables/useToast'
 import { useTableSort } from '@/composables/useTableSort'
 import { useAuthStore } from '@/stores/auth'
+import { useModulesStore } from '@/stores/modules'
+import { moduleContributionIsAvailable } from '@/module-system/moduleContributions.mjs'
 import { buildEmailDraft } from '@/utils/emailComposer'
 import { hasAnyRole } from '@/utils/access'
 
@@ -259,11 +273,17 @@ const route = useRoute()
 const router = useRouter()
 const isCommercial = computed(() => hasAnyRole(auth.user, 'commercial'))
 const isAdmin = computed(() => hasAnyRole(auth.user, ['admin', 'gerant']))
-const canManagePayments = computed(() => hasAnyRole(auth.user, ['admin', 'gerant', 'comptable']))
+const modules = useModulesStore()
+const canManagePayments = computed(() => hasAnyRole(auth.user, ['admin', 'gerant', 'comptable'])
+  && moduleContributionIsAvailable(modules.context, { moduleKey: 'paiements', permission: 'paiements.create' }, auth.user))
 const canValidateInvoices = computed(() => hasAnyRole(auth.user, ['admin', 'gerant', 'commercial']))
 const factures = ref([])
 const { sort, toggleSort, sortIcon, sortedRows } = useTableSort('numero', 'desc')
-const loading = ref(false)
+const loading = ref(true)
+const erreurListe = ref(false)
+const etatStats = ref('chargement')
+let versionListe = 0
+let versionStats = 0
 const exportLoading = ref(false)
 const validatingId = ref(null)
 const stats = reactive({
@@ -291,6 +311,8 @@ const stats = reactive({
 })
 const meta = reactive({ current_page: 1, last_page: 1, total: 0, from: 0, to: 0 })
 const filters = reactive({ search: '', statut: '', type: '', quick: '' })
+// Le périmètre du CA global et des tickets reste lisible et se transmet aussi à l’export.
+const source = computed(() => ['all','comptoir'].includes(route.query.source) ? route.query.source : 'facturation')
 
 const showDeleteModal = ref(false)
 const factureToDelete = ref(null)
@@ -325,9 +347,12 @@ const filterChips = computed(() => {
       { kind: 'quick', key: 'echeance_proche', label: 'Échéance proche', count: stats.echeance_proche, amount: stats.montant_echeance_proche, tone: 'cyan' },
       { kind: 'quick', key: 'a_envoyer', label: 'À envoyer', count: stats.a_envoyer, amount: null, tone: 'indigo' },
     )
+    if (stats.soldes_a_verifier > 0) {
+      chips.push({ kind: 'quick', key: 'soldes_a_verifier', label: 'Soldes à vérifier', count: stats.soldes_a_verifier, amount: null, tone: 'orange' })
+    }
     chips.push(
-      { kind: 'quick', key: 'ca_mois', label: 'CA facturation mois', count: null, amount: stats.ca_mois, tone: 'blue' },
-      { kind: 'quick', key: 'ca_annee', label: 'CA facturation année', count: null, amount: stats.ca_annee, tone: 'green' },
+      { kind: 'quick', key: 'ca_mois', label: 'CA brut TTC du mois', count: null, amount: stats.ca_mois, tone: 'blue' },
+      { kind: 'quick', key: 'ca_annee', label: 'CA brut TTC de l’année', count: null, amount: stats.ca_annee, tone: 'green' },
     )
   }
 
@@ -339,7 +364,7 @@ const hasActiveFilters = computed(() => Boolean(filters.quick || filters.statut 
 const allowedQuickFilters = computed(() => (
   isCommercial.value ?
      ['standard']
-    : ['standard', 'impayees', 'a_encaisser', 'en_retard', 'partiels', 'echeance_proche', 'a_envoyer', 'ca_mois', 'ca_annee', 'encours']
+    : ['soldes_a_verifier', 'standard', 'impayees', 'a_encaisser', 'en_retard', 'partiels', 'echeance_proche', 'a_envoyer', 'ca_mois', 'ca_annee', 'encours']
 ))
 
 let searchTimeout = null
@@ -403,6 +428,8 @@ function clearFactureFilters() {
 }
 
 async function loadFactures(page = 1) {
+  const version = ++versionListe
+  erreurListe.value = false
   loading.value = true
   try {
     const { data } = await api.get('/factures', {
@@ -413,26 +440,39 @@ async function loadFactures(page = 1) {
         statut: filters.quick ? undefined : filters.statut || undefined,
         type: filters.quick ? undefined : filters.type || undefined,
         quick: filters.quick || undefined,
-        source: 'facturation',
+        source: source.value,
       },
     })
+    if (version !== versionListe) return
+    if (!Array.isArray(data?.data)) throw new Error('Liste de factures indisponible')
     factures.value = data.data
     Object.assign(meta, {
       current_page: data.current_page, last_page: data.last_page,
       total: data.total, from: data.from || 0, to: data.to || 0,
     })
   } catch (e) {
+    if (version !== versionListe) return
+    erreurListe.value = true
+    factures.value = []
+    meta.total = 0
     toast.error('Erreur de chargement')
   } finally {
-    loading.value = false
+    if (version === versionListe) loading.value = false
   }
 }
 
 async function loadStats() {
+  const version = ++versionStats
+  etatStats.value = 'chargement'
   try {
-    const { data } = await api.get('/factures/stats', { params: { source: 'facturation' } })
+    const { data } = await api.get('/factures/stats', { params: { source: source.value } })
+    if (version !== versionStats) return
+    if (data?.total == null) throw new Error('Statistiques indisponibles')
     Object.assign(stats, data)
-  } catch (e) {}
+    etatStats.value = 'pret'
+  } catch {
+    if (version === versionStats) etatStats.value = 'erreur'
+  }
 }
 
 async function exporterCSV() {
@@ -443,7 +483,7 @@ async function exporterCSV() {
       statut: filters.quick ? undefined : filters.statut || undefined,
       type: filters.quick ? undefined : filters.type || undefined,
       quick: filters.quick || undefined,
-      source: 'facturation',
+      source: source.value,
     }, 'factures_xelltekk.csv')
     toast.success('Export téléchargé')
   } catch (e) {
@@ -563,8 +603,8 @@ function openAnnuler(f) {
   router.push({ name: 'facture-detail', params: { id: f.id }, query: { tab: 'avoirs' } })
 }
 
-function formatPrice(n) { return new Intl.NumberFormat('fr-FR').format(Math.round(n || 0)) }
-function formatDate(d) { return d ? new Date(d).toLocaleDateString('fr-FR') : '–' }
+function formatPrice(n) { return n == null ? '—' : new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(Number(n)) }
+function formatDate(d) { return d ? new Date(/^\d{4}-\d\d-\d\d$/.test(d) ? d + 'T12:00:00' : d).toLocaleDateString('fr-FR') : '–' }
 function isEnRetard(f) {
   if (!['validee', 'envoyee', 'partiellement_payee', 'impayee'].includes(f.statut)) return false
   return new Date(f.date_echeance) < new Date()
@@ -588,7 +628,7 @@ function commercialStatus(f) {
 function canRelancer(f) {
   return Boolean(f.client?.email)
     && f.type !== 'avoir'
-    && !['payee', 'annulee', 'brouillon'].includes(f.statut)
+    && !['annulee', 'brouillon'].includes(f.statut)
     && parseFloat(f.reste_a_payer || 0) > 0
 }
 
@@ -649,10 +689,10 @@ watch(() => route.query.create_client, (id) => {
 })
 
 watch(
-  () => [route.query.quick, route.query.statut, route.query.type, route.query.search],
+  () => [route.query.source, route.query.quick, route.query.statut, route.query.type, route.query.search],
   async () => {
     syncFiltersFromRoute()
-    await loadFactures(1)
+    await Promise.all([loadStats(), loadFactures(1)])
   }
 )
 

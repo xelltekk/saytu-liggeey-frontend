@@ -257,6 +257,7 @@
 </template>
 
 <script setup>
+import { requestConfirmation as appConfirm } from '@/composables/useConfirm'
 import { sharedReads, knowledge, citationPrompt, citation, localStep } from './assistantKnowledge.mjs'
 import { voiceCommand } from './voiceCommands.mjs'
 import { useAssistantVoice } from './assistantVoice.mjs'
@@ -341,7 +342,7 @@ function prepare(text,model=parseAction(text,context.value)) {
 async function applyAction(kind,payload) {
   if (busy.value || !canPrepare(kind,props.access)) return
   if (kind==='reminder') {
-    if (openDraft(payload.topic,payload.reference)) {
+    if (await openDraft(payload.topic,payload.reference)) {
       action.value=null
       focusSection('[data-draft]')
     }
@@ -473,8 +474,10 @@ function append(entry) {
   history.value = [...history.value.slice(-19), entry]
   focusSection(entry.draft ? '[data-draft]' : '[data-answer]')
 }
-function openDraft(kind, number = '') {
-  if (draft.value && draftText.value && !window.confirm('Remplacer le brouillon en cours ?')) return false
+async function openDraft(kind, number = '') {
+  const precedent = draftText.value
+  if (draft.value && draftText.value && !await appConfirm('Remplacer le brouillon en cours ?')) return false
+  if (precedent !== draftText.value) return false
   topic.value = kind
   reference.value = number
   variant.value = ''
@@ -483,11 +486,11 @@ function openDraft(kind, number = '') {
   focusSection('[data-draft]')
   return true
 }
-function act(action) {
+async function act(action) {
   if (action.to) {
     panel.value.close()
     router.push(action.to)
-  } else if (action.kind) openDraft(action.kind, action.reference)
+  } else if (action.kind) await openDraft(action.kind, action.reference)
 }
 const learned = corrections(ref(new Map()).value)
 const availableTargets = computed(()=>targets(props.access))
@@ -576,7 +579,7 @@ async function ask(q, spoken=false, previous=context.value) {
       delete result.brief
     }
     if (result.review) return reviewQuestion(q)
-    if (result.draft && !openDraft(result.topic,result.reference)) return
+    if (result.draft && !await openDraft(result.topic,result.reference)) return
     append({ q, ...result, text:result.text || 'Brouillon prêt à personnaliser.' })
     input.value = ''
   } catch (e) { failure(e); scrollDown() }
@@ -650,7 +653,13 @@ async function rewrite() {
   busy.value = true
   notice.value = ''
   try {
-    const { data } = await api.post(endpoint + '/reformuler', { text: draftText.value })
+    // Le texte libre est transmis uniquement après relecture et accord sur le prestataire.
+    const texte = draftText.value
+    const contexte = router.currentRoute.value.fullPath
+    if (!await appConfirm('Envoyer ce brouillon à OpenAI pour reformulation ? Retirez les noms, coordonnées, références et montants confidentiels avant de confirmer.')) return
+    if (!texte.trim() || contexte !== router.currentRoute.value.fullPath || texte !== draftText.value) return
+    const { data } = await api.post(endpoint + '/reformuler', { text: texte, consent: true })
+    if (contexte !== router.currentRoute.value.fullPath || texte !== draftText.value) return
     history.value.push({ q: 'Version originale', text: draftText.value })
     draftText.value = data.text
   } catch (e) {

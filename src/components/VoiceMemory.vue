@@ -20,6 +20,7 @@
   </section>
 </template>
 <script setup>
+import { requestConfirmation as appConfirm } from '@/composables/useConfirm'
 import { ref,computed } from 'vue'
 import api from '@/services/api'
 const props=defineProps({access:Array})
@@ -43,7 +44,9 @@ async function load(type,before){
   finally{pending.value=false}
 }
 async function forget(row){
-  if(pending.value||!row.removable||!window.confirm('Retirer « '+row.alias+' » pour toute l’entreprise ? La fiche sera conservée.'))return
+  const section = kind.value
+  if(pending.value||!row.removable||!await appConfirm('Retirer « '+row.alias+' » pour toute l’entreprise ? La fiche sera conservée.'))return
+  if(pending.value || section!==kind.value || !rows.value.includes(row))return
   pending.value=true
   message.value=''
   try{

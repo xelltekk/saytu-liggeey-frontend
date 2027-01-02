@@ -9,7 +9,7 @@
           </div>
           <h1 class="text-2xl font-black tracking-tight sm:text-3xl">Aujourd’hui</h1>
           <p class="mt-2 max-w-3xl text-sm text-white/85">
-            {{ data?.message || 'Chargement des priorités du jour...' }}
+            {{ error || data?.message || 'Chargement des priorités du jour…' }}
           </p>
         </div>
 
@@ -26,10 +26,10 @@
     </section>
 
     <div v-if="error" class="pilotage-alert rounded-2xl border p-4 text-sm font-medium">
-      {{ error }}
+      {{ error }} <button class="btn-secondary" @click="loadPilotage">Réessayer</button>
     </div>
 
-    <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <section v-if="!loading && !error && data?.summary" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <SummaryCard
         label="Actions critiques"
         :value="summary.critiques"
@@ -38,9 +38,9 @@
         :icon="AlertTriangle"
       />
       <SummaryCard
-        label="À encaisser"
+        label="Factures à suivre TTC"
         :value="formatAmount(summary.montant_a_encaisser)"
-        sub="Factures/relevés à suivre"
+        sub="Lignes affichées · Retard et J à J+7"
         tone="green"
         :icon="TrendingUp"
       />
@@ -60,11 +60,13 @@
       />
     </section>
 
+    <RouterLink v-if="!loading && !error && sections.some(s => s.key?.startsWith('factures-'))" to="/factures?quick=a_encaisser" class="inline-flex py-2 text-sm font-semibold text-blue-800 underline">Voir tout l’encours de facturation, toutes échéances</RouterLink>
+    <p v-if="!loading && !error && summary.releves_a_facturer_ht" class="text-sm text-slate-700">Relevés de leasing à facturer sur les actions affichées · {{ formatAmount(summary.releves_a_facturer_ht) }} HT</p>
     <section v-if="loading && !sections.length" class="grid gap-4 lg:grid-cols-2">
       <div v-for="i in 4" :key="i" class="pilotage-skeleton h-52 animate-pulse rounded-3xl border"></div>
     </section>
 
-    <section v-else-if="!sections.length" class="pilotage-panel rounded-3xl border p-8 text-center">
+    <section v-else-if="!error && !sections.length" class="pilotage-panel rounded-3xl border p-8 text-center">
       <CheckCircle2 class="mx-auto h-12 w-12 text-[color:var(--saytu-primary)]" />
       <h2 class="pilotage-title mt-4 text-xl font-bold">Tout est calme pour le moment.</h2>
       <p class="pilotage-muted mt-2 text-sm">
@@ -171,7 +173,8 @@ import { formatMoney } from '@/composables/useCurrency'
 
 const router = useRouter()
 const data = ref(null)
-const loading = ref(false)
+const loading = ref(true)
+let versionPilotage = 0
 const error = ref('')
 
 const summary = computed(() => data.value?.summary || {
@@ -186,21 +189,29 @@ const summary = computed(() => data.value?.summary || {
 const sections = computed(() => data.value?.sections || [])
 
 async function loadPilotage() {
+  const version = ++versionPilotage
   loading.value = true
+  data.value = null
   error.value = ''
   try {
     const response = await api.get('/pilotage/aujourdhui')
+    if (version !== versionPilotage) return
+    if (!response.data?.summary || response.data.indisponible) {
+      error.value = response.data?.message || 'Indicateurs indisponibles.'
+      return
+    }
     data.value = response.data
   } catch (e) {
+    if (version !== versionPilotage) return
     error.value = e.response?.data?.message || 'Chargement du pilotage impossible pour le moment.'
   } finally {
-    loading.value = false
+    if (version === versionPilotage) loading.value = false
   }
 }
 
 function go(route) {
   if (!route) return
-  router.push(typeof route === 'string' ? { path: route } : route)
+  router.push(route)
 }
 
 function formatAmount(value) {

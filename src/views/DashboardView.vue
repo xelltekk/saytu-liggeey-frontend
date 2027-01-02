@@ -1,9 +1,12 @@
 <template>
   <div>
-    <div v-if="loading" class="rounded-lg bg-white p-12 text-center text-gray-500">
+    <div v-if="loading" role="status" class="rounded-lg bg-white p-12 text-center text-gray-500">
       Chargement du tableau de bord...
     </div>
 
+    <div v-else-if="erreurTableau" role="alert" class="rounded-lg bg-white p-6 text-slate-900">
+      Tableau de bord indisponible. <button class="btn-secondary" @click="loadDashboard">Réessayer</button>
+    </div>
     <div v-else class="dashboard-page dashboard-readable dashboard-sortable-root space-y-4">
       <div class="dashboard-hero rounded-lg px-4 py-3 text-white shadow-sm sm:px-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -26,8 +29,11 @@
         </div>
       </div>
 
-      <SaytuInsights v-if="!isCustomizingDashboard" module="dashboard" :items="dailyInsights"
-        scope="Indicateurs du tableau de bord" @open="$router.push($event)" />
+      <nav v-if="raccourcis.length && !isCustomizingDashboard" aria-label="Actions rapides" class="dashboard-shortcuts">
+        <RouterLink v-for="action in raccourcis" :key="action.path" :to="action.path">
+          <span aria-hidden="true">+</span> {{ action.label }}
+        </RouterLink>
+      </nav>
 
       <div v-if="isCustomizingDashboard" class="dashboard-layout-hint">
         Glissez un bloc ou utilisez Monter / Descendre pour personnaliser votre tableau de bord. L’ordre est sauvegardé sur ce navigateur.
@@ -67,15 +73,15 @@
           :can-down="canMoveDashboardBlock('kpis', 'down')"
           @move="moveDashboardBlock"
         />
-        <KpiCard v-if="isBusinessDashboard && widget('revenue') && kpi.ca_mois != null" label="CA global TTC" :value="formatPrice(kpi.ca_mois)" suffix="FCFA" metric-icon="revenue" color="blue" :sub="`Ce mois · Année ${formatPrice(kpi.ca_annee)} FCFA`" />
-        <KpiCard v-if="isBusinessDashboard && widget('revenue') && kpi.ca_boutique_mois != null" label="CA boutique TTC" :value="formatPrice(kpi.ca_boutique_mois)" suffix="FCFA" metric-icon="revenue" color="blue" :sub="`Ce mois · Année ${formatPrice(kpi.ca_boutique_annee)} FCFA`" />
-        <KpiCard v-if="isBusinessDashboard && widget('revenue') && kpi.ca_facturation_mois != null" to="/factures?quick=ca_mois" label="CA facturation TTC" :value="formatPrice(kpi.ca_facturation_mois)" suffix="FCFA" metric-icon="revenue" color="blue" :sub="`Ce mois · Année ${formatPrice(kpi.ca_facturation_annee)} FCFA`" />
-        <KpiCard v-if="isBusinessDashboard && widget('receipts')" to="/paiements" label="Encaissements" :value="formatPrice(kpi.paiements_mois)" suffix="FCFA" metric-icon="receipts" color="green" sub="Paiements enregistrés ce mois" />
-        <KpiCard v-if="isBusinessDashboard && widget('revenue')" :to="{ path: '/factures', query: { quick: 'encours' } }" label="Reste à encaisser" :value="formatPrice(kpi.encours_total)" suffix="FCFA" metric-icon="outstanding" color="orange" sub="Facturation · Toutes périodes" />
-        <KpiCard v-if="isBusinessDashboard && widget('revenue')" :to="{ path: '/factures', query: { quick: 'impayees' } }" label="Factures impayées" :value="kpi.factures_impayees || 0" metric-icon="unpaid" :color="kpi.factures_en_retard ? 'red' : 'blue'" :sub="`dont ${kpi.factures_en_retard || 0} en retard · Toutes périodes`" />
+        <KpiCard v-if="isBusinessDashboard && widget('revenue') && kpi.ca_mois != null && (kpi.ca_boutique_mois != null || kpi.ca_facturation_mois == null)" :to="{ path: '/factures', query: { source: 'all', quick: 'ca_mois' } }" label="CA brut TTC global" :value="formatPrice(kpi.ca_mois)" suffix="FCFA" metric-icon="revenue" color="blue" :sub="`Ce mois · Année ${formatPrice(kpi.ca_annee)} FCFA`" />
+        <KpiCard v-if="isBusinessDashboard && widget('revenue') && kpi.ca_boutique_mois != null" :to="{ path: '/factures', query: { source: 'comptoir', quick: 'ca_mois' } }" label="CA brut TTC boutique" :value="formatPrice(kpi.ca_boutique_mois)" suffix="FCFA" metric-icon="revenue" color="blue" :sub="`Ce mois · Année ${formatPrice(kpi.ca_boutique_annee)} FCFA`" />
+        <KpiCard v-if="isBusinessDashboard && widget('revenue') && kpi.ca_facturation_mois != null" to="/factures?quick=ca_mois" label="CA brut TTC facturation" :value="formatPrice(kpi.ca_facturation_mois)" suffix="FCFA" metric-icon="revenue" color="blue" :sub="`Ce mois · Année ${formatPrice(kpi.ca_facturation_annee)} FCFA`" />
+        <KpiCard v-if="isBusinessDashboard && widget('receipts') && kpi.paiements_mois != null" to="/paiements?period=mois" label="Encaissements" :value="formatPrice(kpi.paiements_mois)" suffix="FCFA" metric-icon="receipts" color="green" sub="Paiements validés du mois · À ce jour" />
+        <KpiCard v-if="isBusinessDashboard && widget('revenue') && kpi.encours_total != null" :to="{ path: '/factures', query: { quick: 'encours' } }" label="Reste à encaisser" :value="formatPrice(kpi.encours_total)" suffix="FCFA" metric-icon="outstanding" color="orange" sub="Facturation · Toutes échéances" />
+        <KpiCard v-if="isBusinessDashboard && widget('revenue') && kpi.factures_impayees != null" :to="{ path: '/factures', query: { quick: 'impayees' } }" label="Factures impayées" :value="kpi.factures_impayees || 0" metric-icon="unpaid" :color="kpi.factures_en_retard ? 'red' : 'blue'" :sub="`dont ${kpi.factures_en_retard || 0} en retard · Toutes périodes`" />
 
         <KpiCard v-if="isCommercial && widget('clients')" to="/clients" label="Mes clients actifs" :value="kpi.clients_actifs || 0" icon="CL" :icon-component="UsersRound" color="green" />
-        <KpiCard v-if="isCommercial && widget('quotes')" to="/devis" label="Mes devis en cours" :value="kpi.devis_en_cours || 0" icon="DV" :icon-component="FileText" color="blue" />
+        <KpiCard v-if="isCommercial && widget('quotes') && kpi.devis_en_cours != null" to="/devis?suivi=en_cours" label="Mes devis en cours" :value="kpi.devis_en_cours" icon="DV" :icon-component="FileText" color="blue" />
 
         <KpiCard v-if="isStockManager && widget('stock')" to="/stock" label="Produits en stock" :value="kpi.produits_stockes || 0" icon="ST" :icon-component="Package" color="green" />
         <KpiCard v-if="isStockManager && widget('stock')" to="/stock" label="Alertes stock" :value="kpi.stock_alertes || 0" icon="AL" :icon-component="TriangleAlert" color="orange" />
@@ -94,9 +100,15 @@
         />
         <h3 class="font-semibold text-gray-900">Tableau de bord</h3>
         <p class="mt-1 text-sm text-gray-500">
-          Votre profil est bien connecte. Aucun indicateur specifique n'est encore configure pour ce role.
+          Aucun indicateur disponible pour votre profil.
         </p>
       </section>
+
+      <details v-if="!isCustomizingDashboard && dailyInsights.length" class="dashboard-advice">
+        <summary>Conseils SAYTU AI · {{ dailyInsights.length }}</summary>
+        <SaytuInsights v-if="!isCustomizingDashboard" module="dashboard" :items="dailyInsights"
+          scope="Indicateurs du tableau de bord" @open="$router.push($event)" />
+      </details>
 
       <div v-if="isStockManager && widget('stock')" class="dashboard-block grid grid-cols-1 gap-6 lg:grid-cols-2" v-bind="dashboardBlockAttrs('stock')">
         <DashboardBlockControls
@@ -169,7 +181,10 @@
         </section>
       </div>
 
-      <section v-if="isBusinessDashboard && widget('tresorerie')" class="dashboard-block rounded-lg border border-gray-200 bg-white p-5 shadow-sm" v-bind="dashboardBlockAttrs('tresorerie')">
+      <p v-if="isBusinessDashboard && widget('tresorerie') && !tresorerieDisponible" class="dashboard-block text-sm text-slate-700" v-bind="dashboardBlockAttrs('tresorerie')">
+        Solde consolidé indisponible. <RouterLink to="/tresorerie-comptes" class="font-semibold underline">Vérifier les comptes actifs et les devises</RouterLink>
+      </p>
+      <section v-if="isBusinessDashboard && widget('tresorerie') && tresorerieDisponible" class="dashboard-block rounded-lg border border-gray-200 bg-white p-5 shadow-sm" v-bind="dashboardBlockAttrs('tresorerie')">
         <DashboardBlockControls
           v-if="isCustomizingDashboard"
           block-id="tresorerie"
@@ -180,7 +195,7 @@
         />
         <div class="mb-4 flex items-center justify-between">
           <h3 class="font-semibold text-gray-900">Soldes de trésorerie</h3>
-          <span class="text-xs text-gray-500">Temps réel</span>
+          <span class="text-xs text-gray-500">Comptes actifs · Écritures validées et clôturées à ce jour</span>
         </div>
         <div v-if="soldesTresorerieComptes.length" class="dashboard-treasury">
           <router-link to="/tresorerie-comptes" class="dashboard-treasury-total">
@@ -190,7 +205,7 @@
             <span>{{ soldesTresorerieComptes.length }} comptes actifs · Voir les comptes →</span>
           </router-link>
           <div class="dashboard-account-list">
-            <router-link v-for="compte in soldesTresorerieComptes" :key="compte.id || compte.code" to="/tresorerie-comptes" class="dashboard-account-row">
+            <router-link v-for="compte in soldesTresorerieComptes" :key="compte.id || compte.code" :to="compte.id ? '/tresorerie-comptes/' + compte.id : '/tresorerie-comptes'" class="dashboard-account-row">
               <component :is="compte.iconComponent" :size="20" aria-hidden="true" />
               <div class="dashboard-account-name"><strong>{{ compte.label }}</strong><span>{{ compte.sub }}</span></div>
               <strong class="dashboard-account-balance" :class="{ 'is-negative': compte.solde_actuel < 0 }">{{ formatPrice(compte.solde_actuel) }} <small>FCFA</small></strong>
@@ -319,10 +334,10 @@
                   <span class="badge bg-red-200 text-[10px] text-red-800">{{ facture.jours_retard }} j</span>
                 </div>
                 <div class="mt-1 truncate text-sm font-medium text-gray-900">{{ facture.client?.nom || 'Client' }}</div>
-                <div class="text-xs text-gray-500">Echu le {{ formatDate(facture.date_echeance) }}</div>
+                <div class="text-xs text-gray-500">Échéance du {{ formatDate(facture.date_echeance) }}</div>
               </div>
               <div class="whitespace-nowrap text-right">
-                <div class="font-mono font-bold text-red-700">{{ formatPrice(facture.reste_a_payer) }}</div>
+                <div class="font-mono font-bold text-red-700">{{ formatPrice(facture.reste_a_payer) }} {{ facture.devise === 'XOF' ? 'FCFA' : facture.devise }}</div>
 
               </div>
             </div>
@@ -350,7 +365,7 @@
             <router-link
               v-for="paiement in derniersPaiements"
               :key="paiement.id"
-              to="/paiements"
+              ":to="{ path: '/paiements', query: { search: paiement.reference } }"
               class="flex items-center gap-3 rounded p-2 transition hover:bg-cyan-50 focus:outline-none focus:ring-2 focus:ring-cyan-300"
             >
               <div class="min-w-0 flex-1">
@@ -363,7 +378,7 @@
             </router-link>
           </div>
           <div v-else class="py-8 text-center text-sm text-gray-400">
-            Aucun paiement recent
+            Aucun paiement récent
           </div>
         </section>
 
@@ -398,7 +413,7 @@
             </router-link>
           </div>
           <div v-else class="py-8 text-center text-sm text-gray-400">
-            Aucun devis en attente
+            Aucun devis envoyé en attente
           </div>
         </section>
       </div>
@@ -492,10 +507,10 @@ import { ouvrirPDF } from '@/services/pdf'
 import { useAuthStore } from '@/stores/auth'
 import { useModulesStore } from '@/stores/modules'
 import { moduleAvailabilitySignature, moduleSessionIdentity } from '@/module-system/modulePolicy.mjs'
-import { contributionContextSignature } from '@/module-system/moduleContributions.mjs'
+import { contributionContextSignature, moduleContributionIsAvailable } from '@/module-system/moduleContributions.mjs'
 import { dashboardContributionIsAvailable } from '@/module-system/dashboardContributions.mjs'
 import { useToast } from '@/composables/useToast'
-import { effectiveRole, hasAnyRole } from '@/utils/access'
+import { effectiveRole, hasAnyRole, hasPermission } from '@/utils/access'
 
 ChartJS.register(Title, Tooltip, Legend, CategoryScale, LinearScale, PointElement, LineElement, Filler)
 
@@ -508,11 +523,26 @@ onDeactivated(() => { activePage = false; loadSequence++ })
 onBeforeUnmount(() => { activePage = false; loadSequence++ })
 const toast = useToast()
 
+// Les raccourcis n’ouvrent que la saisie, sous contrôle des droits métier et du module.
+const actionsRapides = [
+  { roles: ['admin','gerant','commercial'], label: 'Nouveau devis', path: '/devis/nouveau', moduleKey: 'devis', permission: 'devis.create' },
+  { roles: ['admin','gerant','commercial'], label: 'Nouvelle facture', path: '/factures/nouveau', moduleKey: 'factures', permission: 'factures.create' },
+  { roles: ['admin','gerant','comptable'], label: 'Encaisser', path: '/paiements/nouveau', moduleKey: 'paiements', permission: 'paiements.create' },
+  { roles: ['admin','gerant','commercial'], label: 'Nouveau client', path: '/clients/nouveau', moduleKey: 'clients', permission: 'clients.create' },
+]
+const raccourcis = computed(() => actionsRapides.filter(action =>
+  hasAnyRole(auth.user, action.roles) &&
+  (!Array.isArray(auth.user?.permissions?.flat) || hasPermission(auth.user, action.permission)) &&
+  moduleContributionIsAvailable(modules.context, action, auth.user) &&
+  (action.moduleKey === 'clients' || moduleContributionIsAvailable(modules.context, { moduleKey: 'clients' }, auth.user))
+))
+const erreurTableau = ref(false)
 const loading = ref(true)
 const dashboardScope = ref('business')
 const kpi = ref({})
 const annonces = ref([])
 const caChartData = ref(null)
+const tresorerieDisponible = ref(false)
 const soldesTresorerie = ref({ total: 0, comptes: [] })
 const topClients = ref([])
 const topProduits = ref([])
@@ -529,8 +559,8 @@ const draggedDashboardBlock = ref('')
 
 const DASHBOARD_LAYOUT_STORAGE_PREFIX = 'saytu.dashboard.layout'
 const dashboardDefaultOrder = [
-  'annonces',
   'kpis',
+  'annonces',
   'empty',
   'stock',
   'tresorerie',
@@ -550,7 +580,11 @@ const isBusinessDashboard = computed(() => dashboardScope.value === 'business' &
 const dailyInsights = computed(() => {
   if (isStockManager.value && widget('stock')) return dashboardInsights(kpi.value, 'stock')
   if (isCommercial.value && widget('quotes')) return dashboardInsights(kpi.value, 'commercial')
-  if (isBusinessDashboard.value && widget('revenue')) return dashboardInsights(kpi.value, 'business')
+  if (isBusinessDashboard.value && widget('revenue')) {
+    const donnees = { ...kpi.value }
+    if (!widget('receipts')) delete donnees.paiements_mois
+    return dashboardInsights(donnees, 'business')
+  }
   return []
 })
 const hasKpiCards = computed(() => (isBusinessDashboard.value && (widget('revenue') || widget('receipts'))) || (isCommercial.value && (widget('clients') || widget('quotes'))) || (isStockManager.value && widget('stock')))
@@ -860,8 +894,10 @@ async function loadDashboard() {
   const current = ++loadSequence
   loading.value = true
   try {
-    const { data } = await api.get('/dashboard')
+    const { data } = await api.get('/dashboard', { timeout: 20000 })
     if (current !== loadSequence) return
+    erreurTableau.value = false
+    if (!data?.kpi) throw new Error("Indicateurs absents")
 
     dashboardScope.value = data.scope || (userRole.value.includes('commercial') ? 'commercial' : (userRole.value.includes('stock') || userRole.value === 'magasinier' ? 'stock' : 'business'))
     kpi.value = data.kpi || {}
@@ -916,6 +952,7 @@ async function loadDashboard() {
       }
     }
 
+    tresorerieDisponible.value = data.soldes_tresorerie?.disponible !== false && Array.isArray(data.soldes_tresorerie?.comptes)
     soldesTresorerie.value = normalizeSoldesTresorerie(data.soldes_tresorerie)
 
     topClients.value = data.top_clients || []
@@ -925,8 +962,8 @@ async function loadDashboard() {
     devisEnAttente.value = data.devis_en_attente || []
   } catch (e) {
     if (current !== loadSequence) return
-    toast.error('Erreur de chargement du dashboard')
-    console.error(e)
+    erreurTableau.value = true
+    toast.error('Tableau de bord indisponible')
   } finally {
     if (current === loadSequence) loading.value = false
   }
@@ -1079,7 +1116,7 @@ function dashboardToneClass(color) {
 }
 
 function formatPrice(value) {
-  return new Intl.NumberFormat('fr-FR').format(Math.round(value || 0))
+  return value == null ? '—' : new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(value)
 }
 
 function formatQty(value) {
@@ -1087,12 +1124,12 @@ function formatQty(value) {
 }
 
 function formatDate(value) {
-  if (!value) return '-'
-  return new Date(value).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' })
+  if (!value) return '—'
+  return new Date(/^\d{4}-\d\d-\d\d$/.test(value) ? value + 'T12:00:00' : value).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
 function formatDateTime(value) {
-  if (!value) return '-'
+  if (!value) return '—'
   return new Date(value).toLocaleString('fr-FR', {
     day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
   })
@@ -1316,7 +1353,7 @@ usePageReactivation(loadDashboard)
   background: #fff !important;
   border: 1px solid #dce3ed !important;
   border-top: 4px solid var(--readable-accent) !important;
-  padding: 18px;
+  padding: 14px;
   min-width: 0;
   border-radius: 12px;
 }
@@ -1363,4 +1400,43 @@ usePageReactivation(loadDashboard)
   .dashboard-page.dashboard-readable .dashboard-account-balance { margin-left: auto; max-width: 100%; overflow-wrap: anywhere; }
 }
 
+
+/* L’ordre choisi dans Personnaliser garde la priorité sur la grille initiale. */
+.dashboard-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.dashboard-shortcuts a, .dashboard-advice summary {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  min-height: 42px;
+  padding: .5rem .875rem;
+  border: 1px solid #cbd5e1;
+  border-radius: .625rem;
+  background: white;
+  color: #174676;
+  font-size: .875rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.dashboard-shortcuts a:hover, .dashboard-advice summary:hover { background: #eff6ff; }
+.dashboard-shortcuts a:focus-visible, .dashboard-advice summary:focus-visible { outline: 3px solid #1d4ed8; }
+.dashboard-advice { order: 30; min-width: 0; }
+.dashboard-advice summary::before { content: '▸'; }
+.dashboard-advice[open] summary::before { content: '▾'; }
+.dashboard-page .stat-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr)); gap: 12px; }
+.dashboard-page .dashboard-block { min-width: 0; }
+@media (max-width: 540px) {
+  .dashboard-shortcuts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .dashboard-shortcuts a { font-size: .8rem; padding: .5rem; min-width: 0; overflow-wrap: anywhere; }
+  .dashboard-page.dashboard-readable .dashboard-hero { padding: 12px; }
+  .dashboard-page.dashboard-readable .dashboard-kpi-card { padding: 12px; }
+  .dashboard-page.dashboard-readable .dashboard-kpi-value { font-size: 1.22rem; }
+  .dashboard-page.dashboard-readable .dashboard-kpi-icon { width: 28px; height: 28px; }
+  .dashboard-page.dashboard-readable .dashboard-kpi-sub { font-size: .74rem; }
+  .dashboard-page.dashboard-readable .stat-grid { gap: .5rem; }
+
+}
 </style>

@@ -17,7 +17,9 @@
         <p class="text-xs font-black uppercase tracking-[0.18em] text-[color:var(--saytu-primary,#2563eb)]">Caisse</p>
         <h2 class="truncate text-lg font-black text-[color:var(--saytu-shell-text,#0f172a)]">Vue rapide du jour</h2>
       </div>
-      <div class="caisse-summary-items">
+      <span v-if="loading" role="status">Actualisation des indicateurs…</span>
+      <button v-else-if="!stats.disponible" class="btn-secondary" @click="loadCaisse">Indicateurs indisponibles · Réessayer</button>
+      <div v-else class="caisse-summary-items">
         <div v-for="item in summaryItems" :key="item.key" class="caisse-summary-chip">
           <span>{{ item.label }}</span>
           <strong :class="item.class">{{ item.value }}</strong>
@@ -30,7 +32,7 @@
     </div>
 
     <section
-      v-if="!loading && (statsVentesParMode.length || statsVentesParVendeur.length || Number(stats.remboursements_jour || 0) || Number(stats.tickets_annules_jour || 0))"
+      v-if="!loading && stats.disponible && (statsVentesParMode.length || statsVentesParVendeur.length || Number(stats.remboursements_jour || 0) || Number(stats.tickets_annules_jour || 0))"
       class="grid grid-cols-1 gap-3 lg:grid-cols-4"
     >
       <article class="rounded-2xl border border-[color:var(--saytu-border,#e2e8f0)] bg-[color:var(--saytu-surface,#ffffff)] p-3 shadow-sm">
@@ -73,9 +75,10 @@
             <span class="text-[color:var(--saytu-topbar-subtitle,#64748b)]">Ticket moyen</span>
             <strong class="font-mono text-[color:var(--saytu-shell-text,#0f172a)]">{{ formatPrice(stats.ticket_moyen_jour) }}</strong>
           </div>
-          <div class="flex items-center justify-between">
+          <div v-if="stats.cout_visible" class="flex items-center justify-between">
             <span class="text-[color:var(--saytu-topbar-subtitle,#64748b)]">Marge estimée</span>
-            <strong class="font-mono text-emerald-700">{{ formatPrice(stats.marge_estimee_jour) }}</strong>
+            <strong class="font-mono text-emerald-700">{{ stats.marge_estimee_jour == null ? '—' : formatPrice(stats.marge_estimee_jour) }}</strong>
+            <small v-if="stats.lignes_sans_cout">{{ stats.lignes_sans_cout }} ligne(s) exclue(s), coût ou unité à vérifier</small>
           </div>
           <p v-if="statsVentesParProduit[0]" class="truncate text-xs text-slate-500">
             Top : {{ statsVentesParProduit[0].designation }} · {{ formatPrice(statsVentesParProduit[0].total) }}
@@ -113,7 +116,7 @@
         <div class="flex items-center justify-between border-b border-slate-200 px-4 py-3">
           <div>
             <h3 class="font-bold text-slate-900">Historique des caisses</h3>
-            <p class="text-xs text-slate-500">{{ sessionsActivesCount }} ouverte(s) / {{ sessionsOuvertes.length }} total</p>
+            <p class="text-xs text-slate-500">{{ loading ? "Chargement…" : stats.disponible ? stats.sessions_ouvertes + " actuellement ouverte(s)" : "Comptage indisponible" }}</p>
           </div>
           <div class="flex gap-2">
             <button class="btn-secondary px-3 py-1.5 text-sm" :disabled="exportLoading" @click="exporterSessionsCSV">
@@ -1261,6 +1264,7 @@ import { hasAnyRole } from '@/utils/access'
 const toast = useToast()
 const auth = useAuthStore()
 import { useAssistantTransfer } from '@/components/assistantTransfer'
+import { requestConfirmation as appConfirm } from '@/composables/useConfirm'
 import { saleSummary, validItem } from '@/components/retailAgent.mjs'
 const route = useRoute()
 const cashierRouter = useRouter()
@@ -1369,7 +1373,6 @@ const encaissements = ref([creerEncaissement()])
 const isAdmin = computed(() => hasAnyRole(auth.user, ['admin', 'gerant']))
 const canSuperviseCaisse = computed(() => hasAnyRole(auth.user, ['admin', 'gerant', 'comptable']))
 const isTouchPos = computed(() => hasAnyRole(auth.user, 'caissier'))
-const sessionsActivesCount = computed(() => sessionsOuvertes.value.filter(s => s.statut === 'ouverte').length)
 const facturesComptoirTotal = computed(() => Number(facturesComptoirMeta.total || facturesComptoir.value.length || 0))
 const showFacturesComptoirPanel = computed(() => activeCaisseTab.value === 'factures-comptoir' && (Boolean(session.value) || isAdmin.value))
 const statsVentesParMode = computed(() => Array.isArray(stats.ventes_par_mode) ? stats.ventes_par_mode.slice(0, 6) : [])
@@ -1377,7 +1380,8 @@ const statsVentesParVendeur = computed(() => Array.isArray(stats.ventes_par_vend
 const statsVentesParProduit = computed(() => Array.isArray(stats.ventes_par_produit) ? stats.ventes_par_produit.slice(0, 6) : [])
 const remiseMaxCaisse = computed(() => isTouchPos.value ? 10 : 100)
 const summaryItems = computed(() => [
-  { key: 'sessions', label: 'Ouvertes', value: stats.sessions_ouvertes || 0, class: 'text-[color:var(--saytu-primary,#2563eb)]' },
+  { key: 'sessions', label: 'Actuellement ouvertes', value: stats.sessions_ouvertes, class: 'text-[color:var(--saytu-primary,#2563eb)]' },
+  { key: 'jour', label: 'Ouvertes aujourd’hui · clôturées incluses', value: stats.sessions_ouvertes_jour, class: 'text-slate-800' },
   { key: 'entrees', label: 'Entrées', value: formatPrice(stats.entrees_jour), class: 'text-emerald-700' },
   { key: 'sorties', label: 'Sorties', value: formatPrice(stats.sorties_jour), class: 'text-red-700' },
   { key: 'net', label: 'Net jour', value: formatPrice(stats.solde_net_jour), class: Number(stats.solde_net_jour || 0) < 0 ? 'text-red-700' : 'text-[color:var(--saytu-primary,#2563eb)]' },
@@ -1760,10 +1764,15 @@ async function supprimerModePaiement(value) {
   toast.success('Moyen de paiement retiré de cette caisse.')
 }
 
+// Ignore les réponses tardives quand une nouvelle ouverture ou clôture a relancé la lecture.
+let versionCaisse = 0
 async function loadCaisse() {
+  const version = ++versionCaisse
+  stats.disponible = false
   loading.value = true
   try {
     const { data } = await api.get('/caisse/active')
+    if (version !== versionCaisse) return
     session.value = data.session
     Object.assign(stats, data.stats || {})
     if (session.value) {
@@ -1772,9 +1781,10 @@ async function loadCaisse() {
       closeForm.solde_fermeture_reel = 0
     }
   } catch (e) {
+    if (version !== versionCaisse) return
     toast.error('Erreur de chargement de la caisse')
   } finally {
-    loading.value = false
+    if (version === versionCaisse) loading.value = false
   }
 
   if (isAdmin.value) {
@@ -2231,8 +2241,10 @@ async function encaisserVente() {
         }
       } catch { return toast.error('Vérifiez le stock et les prix avant de reprendre la vente.') }
       if (saleLocked.value || cashierRouter.currentRoute.value.name !== 'caisse' || snapshot() !== previous || activeCaisseTab.value !== 'vente') return toast.error('Panier modifié. Vérifiez à nouveau.')
-      if (!window.confirm(saleSummary(panier.value, encaissements.value, totauxPanier.value.ttc,
+      if (!await appConfirm(saleSummary(panier.value, encaissements.value, totauxPanier.value.ttc,
         posForm.client_nom, data.session.reference, modePaiementLabel))) return
+      if (saleLocked.value || cashierRouter.currentRoute.value.name !== 'caisse' || snapshot() !== previous ||
+          activeCaisseTab.value !== 'vente' || data.session.id !== session.value?.id) return toast.error('La vente a changé. Vérifiez à nouveau.')
     }
     const premierPaiement = encaissements.value[0]
     submitted = true

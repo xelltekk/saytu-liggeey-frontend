@@ -124,6 +124,7 @@
 
 <script setup>
 import { takeAssistantDraft } from '@/components/assistantTransfer'
+import { requestConfirmation as appConfirm } from '@/composables/useConfirm'
 import { expenseSummary } from '@/components/retailAgent.mjs'
 import { useRoute } from 'vue-router'
 import { computed, onMounted, reactive, ref } from 'vue'
@@ -271,8 +272,17 @@ async function saveDepense() {
     const account = comptesTresorerie.value.find(c => c.id === form.tresorerie_compte_id)
     const session = sessionsOuvertes.value.find(s => s.id === form.caisse_session_id)
     const sessionLabel = session?.reference || (auth.user?.role === 'caissier' && form.mode_paiement === 'especes' ? 'Session de caisse active si disponible' : '')
-    if (!window.confirm(expenseSummary(form, categories.value[form.categorie],
+    // Un changement de société ou de formulaire invalide le récapitulatif confirmé.
+    const signature = () => JSON.stringify([form, auth.user?.id, auth.user?.societe_id, globalThis.location?.pathname])
+    const avant = signature()
+    saving.value = true
+    try {
+      if (!await appConfirm(expenseSummary(form, categories.value[form.categorie],
       account ? account.code + ' · ' + account.libelle : 'Compte par défaut du mode', sessionLabel))) return
+      if (avant !== signature() || stopReason.value || !ready.value) return toast.error('La saisie a changé. Vérifiez-la à nouveau.')
+    } finally {
+      saving.value = false
+    }
   }
   let submitted = false
   saving.value = true

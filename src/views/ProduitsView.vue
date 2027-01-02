@@ -63,8 +63,11 @@
         <strong>{{ produitsInsights.photosManquantes }}</strong>
       </div>
       <div class="produits-mini-signal">
-        <span>Marge moy.</span>
-        <strong>{{ produitsInsights.margeMoyenne }}%</strong>
+        <span>Taux de marge HT · page affichée</span>
+        <strong>{{ tauxHt(produitsInsights.marge) }}</strong>
+        <small>Marque {{ tauxHt(produitsInsights.marque) }} · 1 unité par référence</small>
+        <small v-if="produitsInsights.exclus">{{ produitsInsights.exclus }} prix ou coûts manquants exclus</small>
+        <small v-if="produitsInsights.suspects">{{ produitsInsights.suspects }} taux ≥ 1 000 % à vérifier</small>
       </div>
     </section>
 
@@ -141,6 +144,8 @@
                     <button type="button" class="font-medium text-gray-900 hover:text-xelltekk-700" @click="openFiche(produit)">
                       {{ produit.libelle }}
                     </button>
+                    <p v-if="margesCatalogue([produit]).exclus" class="text-xs font-semibold text-amber-800">Prix ou coût HT à renseigner</p>
+                    <p v-else-if="margesCatalogue([produit]).suspects" class="text-xs font-semibold text-amber-800">Vérifier le coût HT et l’unité</p>
                     <div v-if="produit.marque || produit.modele" class="text-xs text-gray-500">
                       {{ [produit.marque, produit.modele].filter(Boolean).join(' • ') }}
                     </div>
@@ -210,6 +215,7 @@
 </template>
 
 <script setup>
+import { margesCatalogue, tauxHt } from '@/utils/marges.mjs'
 import { usePageReactivation } from '@/composables/usePageReactivation'
 import { computed, ref, reactive, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -259,19 +265,7 @@ const produitsInsights = computed(() => {
   const rows = produits.value || []
   const actifsAffiches = rows.filter((produit) => produit.is_active).length
   const photosManquantes = rows.filter((produit) => !imageUrl(produit.image)).length
-  const marges = rows
-    .map((produit) => {
-      const achat = Number(produit.prix_achat_ht || 0)
-      const vente = Number(produit.prix_vente_ht || 0)
-      return achat > 0 ? ((vente - achat) / achat) * 100 : null
-    })
-    .filter((marge) => marge !== null && Number.isFinite(marge))
-
-  const margeMoyenne = marges.length
-    ? Math.round(marges.reduce((sum, marge) => sum + marge, 0) / marges.length)
-    : 0
-
-  return { actifsAffiches, photosManquantes, margeMoyenne }
+  return { actifsAffiches, photosManquantes, ...margesCatalogue(rows) }
 })
 
 let searchTimeout = null

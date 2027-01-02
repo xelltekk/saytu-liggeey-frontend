@@ -162,11 +162,18 @@
       <div class="grid gap-4 xl:grid-cols-[1.1fr_2fr]">
         <article class="gerant-card rounded-3xl border p-5 shadow-sm">
           <p class="text-xs font-black uppercase tracking-[0.18em] text-sky-700">Total disponible</p>
-          <p class="mt-3 text-3xl font-black text-slate-950">{{ formatAmount(sec('tresorerie').total_disponible) }}</p>
+          <RouterLink v-if="sec('tresorerie').total_disponible != null" to="/tresorerie-comptes" class="mt-3 block break-words text-3xl font-black tabular-nums text-slate-950 hover:underline">{{ formatAmount(sec('tresorerie').total_disponible) }}</RouterLink>
+          <small>Comptes actifs · Écritures validées ou clôturées jusqu’à ce jour</small>
           <div class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
-            <InfoLine label="Clients à recevoir" :value="formatAmount(sec('tresorerie').clients_a_recevoir)" />
-            <InfoLine label="Fournisseurs à payer" :value="formatAmount(sec('tresorerie').fournisseurs_a_payer)" />
-            <InfoLine label="Caisse ouverte théorique" :value="formatAmount(sec('tresorerie').caisse_theorique_ouverte)" />
+            <RouterLink v-if="sec('tresorerie').clients_a_recevoir != null" to="/factures?quick=encours" class="block hover:underline">
+              <RouterLink v-if="sec('tresorerie').clients_a_recevoir != null" to="/factures?quick=encours" class="block hover:underline">
+              <RouterLink v-if="sec('tresorerie').clients_a_recevoir != null" to="/factures?quick=encours" class="block hover:underline">
+                <InfoLine label="Factures à encaisser · Toutes échéances" :value="formatAmount(sec('tresorerie').clients_a_recevoir)" />
+              </RouterLink>
+            </RouterLink>
+            </RouterLink>
+            <InfoLine v-if="sec('tresorerie').fournisseurs_a_payer != null" label="Fournisseurs à payer" :value="formatAmount(sec('tresorerie').fournisseurs_a_payer)"  />
+            <InfoLine v-if="sec('tresorerie').caisse_theorique_ouverte != null" label="Solde théorique des caisses ouvertes" :value="formatAmount(sec('tresorerie').caisse_theorique_ouverte)"  />
           </div>
         </article>
 
@@ -181,7 +188,7 @@
     </section>
 
     <section id="marges" class="space-y-4">
-      <SectionHeader title="7. Contrôle prix / marges" subtitle="Estimation sur factures standard au prix d’achat actuel du catalogue." />
+      <SectionHeader title="7. Contrôle prix / marges" subtitle="Estimation sur factures standard HT en FCFA, après remises, au coût catalogue actuel. Unités incompatibles exclues." />
       <div v-if="sec('marges').options" class="flex flex-wrap gap-3">
         <label>Période
           <select v-model="period" class="input">
@@ -209,7 +216,8 @@
           <InfoLine label="CA HT" :value="formatAmount(sec('marges').summary?.ca_ht)" />
           <InfoLine label="CA HT avec coût" :value="formatAmount(sec('marges').summary?.ca_avec_cout)" />
           <InfoLine label="Marge estimée" :value="formatAmount(sec('marges').summary?.marge)" />
-          <InfoLine label="Marge %" :value="percent(sec('marges').summary?.marge_pct)" />
+          <InfoLine label="Taux de marge" :value="percent(sec('marges').summary?.taux_marge)" />
+          <InfoLine label="Taux de marque" :value="percent(sec('marges').summary?.marge_pct)" />
         </div>
         <div class="overflow-x-auto">
           <table class="min-w-full text-left text-sm">
@@ -218,7 +226,7 @@
                 <th class="px-4 py-3">Produit</th>
                 <th class="px-4 py-3">CA HT</th>
                 <th class="px-4 py-3">Marge</th>
-                <th class="px-4 py-3">Marge %</th>
+                <th class="px-4 py-3">Taux de marque</th>
                 <th class="px-4 py-3">Remise moy.</th>
               </tr>
             </thead>
@@ -253,7 +261,7 @@
         <div class="gerant-card overflow-x-auto rounded-3xl border shadow-sm">
           <table class="w-full text-left text-sm">
             <thead><tr>
-              <th class="p-3">Produit</th><th class="p-3">Vendus</th><th class="p-3">CA HT</th><th class="p-3">Marge estimée</th><th class="p-3">Marge %</th>
+              <th class="p-3">Produit</th><th class="p-3">Vendus</th><th class="p-3">CA HT</th><th class="p-3">Marge estimée</th><th class="p-3">Taux de marque</th>
               <template v-if="sec('rentabilite').stock_visible">
                 <th class="p-3">Disponible</th><th class="p-3">Couverture</th><th class="p-3">Besoin à 30 j</th>
               </template>

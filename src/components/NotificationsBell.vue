@@ -38,11 +38,11 @@
             <h3 class="px-1 text-xs font-semibold text-slate-600">{{ group.label }}</h3>
             <ul class="divide-y divide-slate-100">
               <li v-for="row in group.rows" :key="row.key" class="flex items-center gap-1">
-                <button type="button" class="min-w-0 flex-1 rounded px-1 py-2 text-left hover:bg-slate-50"
+                <button type="button" class="portal-notification"
                         :disabled="pending(row.key)" @click="openNotification(row)">
-                  <span class="block break-words text-sm font-semibold">{{ row.title }}</span>
-                  <span v-if="row.message" class="block break-words text-xs text-slate-600">{{ row.message }}</span>
-                  <span v-if="row.date" class="block text-xs text-slate-500">{{ formatDate(row.date) }}</span>
+                  <span class="portal-notification-title">{{ row.title }}</span>
+                  <span v-if="row.message" class="portal-notification-message">{{ row.message }}</span>
+                  <span v-if="row.date" class="portal-notification-date">{{ formatDate(row.date) }}</span>
                 </button>
                 <button v-if="row.key" type="button" class="shrink-0 rounded p-2 text-blue-700 hover:bg-blue-50 disabled:opacity-50"
                         :aria-label="`Marquer comme lue · ${row.title}`" title="Marquer comme lue"
@@ -229,4 +229,10 @@ onUnmounted(() => {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.portal-notification { flex: 1; min-width: 0; text-align: left; padding: 10px 6px; border-radius: 6px; overflow-wrap: anywhere; }
+.portal-notification:hover { background: #f0f9ff; }
+.portal-notification:focus-visible { outline: 2px solid #1d4ed8; }
+.portal-notification-title { color: #0f172a; display: block; font-size: 14px; font-weight: 600; }
+.portal-notification-message { color: #334155; display: block; font-size: 13px; }
+.portal-notification-date { color: #475569; display: block; font-size: 12px; }
 </style>
