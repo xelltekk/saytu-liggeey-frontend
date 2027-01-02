@@ -12,35 +12,80 @@
     <button v-for="q in shortcuts" :key="q" class="chip bg-white" :disabled="busy" @click="openWatch(q)">{{ q }}</button>
   </section>
   <Teleport to="body">
-    <button class="launcher" aria-label="Ouvrir SAYTU AI" @click="show">✦ <span class="hidden sm:inline">SAYTU AI</span><span v-if="pendingSteps.length"> · {{ pendingSteps.length }} à préparer</span></button>
-    <dialog ref="panel" @close="stopVoice" @cancel="stopVoice" aria-labelledby="saytu-title" @click.self="panel.close()">
+    <button v-show="!visible" class="launcher" aria-controls="saytu-window" aria-label="Ouvrir SAYTU AI" @click="show">✦ <span class="hidden sm:inline">SAYTU AI</span><span v-if="pendingSteps.length"> · {{ pendingSteps.length }} à préparer</span></button>
+    <dialog id="saytu-window" ref="panel" :style="frame" :class="{expanded}" @close="minimize"
+      aria-labelledby="saytu-title" @keydown.esc.stop.prevent="tools ? toggleTools() : panel.close()">
       <section class="wrap">
-        <header class="flex items-center justify-between p-5">
-          <div><h2 id="saytu-title" class="text-lg font-bold">✦ SAYTU AI 4.0</h2>
-            <p class="text-xs">Discussion de cet onglet · {{ displayName }}</p></div>
-          <button aria-label="Fermer" class="p-2 text-xl" @click="panel.close()">×</button>
+        <header @pointerdown="startDrag" @pointermove="move" @lostpointercapture="endDrag">
+          <h2 id="saytu-title"><Sparkles :size="19" aria-hidden="true"/> SAYTU AI</h2>
+          <button v-if="!action && !review" class="tool-trigger" aria-controls="saytu-tools" :aria-expanded="tools"
+            :disabled="busy || listening || sending || consent || conversation" @click="toggleTools">
+            <LayoutGrid :size="15" aria-hidden="true"/>{{ tools?'Retour':'Outils' }}
+          </button>
+          <button :aria-label="expanded?'Restaurer la fenêtre':'Agrandir la fenêtre'" @click="expand">
+            <Minimize2 v-if="expanded" :size="17"/><Maximize2 v-else :size="17"/>
+          </button>
+          <button aria-label="Réduire SAYTU AI" title="Réduire" @click="panel.close()"><Minus :size="20"/></button>
         </header>
-        <div ref="thread" class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
+        <div ref="thread" class="thread min-h-0 flex-1 space-y-3 overflow-y-auto p-3" aria-live="polite">
           <template v-if="!action">
-          <div v-if="!review" class="space-y-2 rounded-xl bg-indigo-50 p-3 text-sm text-indigo-950">
+          <section v-show="tools && !review" id="saytu-tools" class="space-y-2">
+            <details v-if="available.length || canPrepare('habits',access)" open>
+              <summary>Opérations</summary>
+              <div class="tool-list">
+                <button v-for="key in available" :key="key" @click="ask(labels[key])">{{ labels[key] }}</button>
+                <button v-if="canPrepare('habits',access)" @click="ask('Commande habituelle')">Commande habituelle</button>
+              </div>
+            </details>
+            <details v-if="analyses.length">
+              <summary>Analyses et alertes</summary>
+              <div class="tool-list"><button v-for="q in analyses" :key="q" @click="ask(q)">{{ q }}</button></div>
+            </details>
+            <details>
+              <summary>Questions rapides</summary>
+              <div class="tool-list"><button v-for="q in questions" :key="q" @click="ask(q)">{{ q }}</button></div>
+            </details>
+            <details>
+              <summary>Exemples de dictée</summary>
+          <div class="space-y-2 rounded-xl bg-indigo-50 p-3 text-sm text-indigo-950">
             <button v-if="canPrepare('habits',access)" type="button" class="font-bold underline" :disabled="busy || listening || sending" @click="ask('Commande habituelle')">Habitudes d’achat et commande habituelle</button>
             <p v-if="canPrepare('habits',access)">« Prépare la commande habituelle de Mamadou Diop »</p>
             <p v-if="available.includes('sale') && available.includes('expense')">« Vente en caisse de deux claviers en espèces, ensuite note une dépense de 5 000 francs pour le transport par Orange Money »</p>
             <p class="text-xs">Dictez jusqu’à cinq opérations séparées par « puis ». Chaque formulaire demande sa propre confirmation.</p>
           </div>
-          <button type="button" class="chip" v-if="pendingSteps.length" @click="input='';action={kind:'batch'}">Revenir aux opérations à préparer</button>
-          <VoiceMemory v-if="!review" :access="access" />
-          <div v-if="!history.length && !review" class="card">
-            <strong>Bonjour {{ displayName }}</strong>
+          <div class="card">
+
             <p v-if="available.includes('sale')" class="mt-2 text-xs">« Vente en caisse de deux claviers par Orange Money » ou « Jaay ñaar claviers ci Wave ».</p>
             <p v-if="available.includes('expense')" class="mt-2 text-xs">« Dépense de 5 000 francs pour le transport par Wave ».</p>
             <p v-if="available.includes('payment')" class="mt-2 rounded-lg bg-indigo-50 p-2 text-xs">Paiement reçu · « Enregistre un paiement de cinquante mille francs en espèces pour le client Mamadou Diop ». Choisissez la facture, puis confirmez dans Paiements.</p>
             <p v-if="available.includes('invoice') || available.includes('quote')" class="mt-2 rounded-lg bg-teal-50 p-2 text-xs">SAYTU AI Agent · Dites « Prépare {{ available.includes('invoice')?'une facture':'un devis' }} pour Mamadou Diop avec trois ordinateurs à 250 000 francs chacun et une remise de 5 % ». Vous pourrez corriger la dictée avant de confirmer.</p>
             <p class="mt-1">Essayez « Comment encaisser une facture ? » ou « Quel est mon CA du mois ? ». Utilisez le micro pour dicter ou converser. La discussion est effacée au rechargement ou à la déconnexion.</p>
           </div>
-          <div v-if="brief && (!history.length || briefingOpen) && !review" class="card" data-brief>
-            <div class="flex items-center justify-between">
-              <strong>Mon briefing · {{ brief.time }}</strong>
+
+            </details>
+            <VoiceMemory :access="access" />
+            <button v-if="brief" class="chip" @click="showBrief">Mon briefing</button>
+            <button v-if="draft" class="chip" @click="tools=false; focusSection('[data-draft]')">Mon brouillon</button>
+          <div v-if="!editing" class="flex justify-between gap-2 text-xs text-slate-600">
+            <button class="chip" :disabled="busy" @click="tools=false; reviewQuestion(input)">Question à SAYTU AI</button>
+            <button :disabled="busy" class="underline" @click="tools=false; clear()">Effacer la discussion</button>
+          </div>
+          </section>
+          <div v-show="!tools" class="space-y-3">
+          <div v-if="!history.length && !review && !draft && !briefingOpen && !pendingSteps.length && !busy" class="welcome">
+            <div class="star"><Sparkles :size="23" aria-hidden="true"/></div>
+            <strong>Bonjour {{ displayName }}</strong>
+            <p>Que souhaitez-vous faire ?</p>
+            <div class="flex flex-wrap justify-center gap-2">
+              <button v-if="brief" class="chip" @click="showBrief">Mon briefing</button>
+              <button v-if="available.length" class="chip" @click="toggleTools">Mes opérations</button>
+            </div>
+          </div>
+          <button type="button" class="chip" v-if="pendingSteps.length" @click="input='';action={kind:'batch'}">Revenir aux opérations à préparer</button>
+
+          <div v-if="brief && briefingOpen && !review" class="card" data-brief>
+            <div class="flex flex-wrap items-center justify-between gap-1">
+              <strong>Mon briefing · {{ brief.time }}</strong><button class="chip" @click="briefingOpen=false">Masquer</button>
               <button class="chip" :disabled="loading || busy" @click="refresh">Actualiser</button>
             </div>
             <p class="my-2 text-sm">{{ brief.text }}</p>
@@ -177,6 +222,7 @@
               <button class="chip" :disabled="busy" @click="draft=false">Fermer</button>
             </div>
           </div>
+          </div>
           </template>
           <section v-else-if="action.kind==='batch'" data-action class="space-y-3 rounded-xl bg-white p-4 text-sm">
             <strong>Opérations à préparer · {{ pendingSteps.length }}</strong>
@@ -197,7 +243,7 @@
           <p v-if="busy">Recherche en cours…</p>
           <p v-if="notice" role="status">{{ notice }}</p>
         </div>
-        <footer v-if="!review && (!action || editing)" class="max-h-[45dvh] space-y-2 overflow-y-auto border-t bg-white p-3">
+        <footer v-if="!review && (!action || editing)" class="composer space-y-2 overflow-y-auto border-t bg-white p-3">
           <div v-if="editing && !testing" class="rounded-xl bg-teal-50 p-2 text-xs text-teal-950" aria-live="polite">
             <strong v-if="dialogueGuide.question">{{ dialogueGuide.question }}</strong>
             <template v-else-if="voiceRecap">
@@ -205,24 +251,16 @@
               <p>Micro → Confirmer vocalement. Dites « {{ voiceRecap.phrase }} ». Le formulaire s’ouvrira sans enregistrement. Validation finale manuelle.</p>
             </template>
           </div>
-          <p v-if="editing && !consent && !listening" class="mb-2 text-xs text-indigo-800">{{ action.kind==='habits'?'« Client Mamadou Diop » ou « Ligne 1 quantité trois ».':action.kind==='sale'?'« Finalement mets-en trois », « Quantité ñaar » ou « Remplace Wave par Orange Money ».':action.kind==='expense'?'« Motif transport », « Montant à 5 000 » ou « Mode par Orange Money ».':action.kind==='payment'?'Corrigez le client, le montant ou le mode. Ex. « Montant à 20 000 » ou « Mode par Wave ».':'Ex. « Change la quantité à cinq et applique une remise de dix pour cent », « Ligne deux prix à 5 000 » ou « Client Mamadou Diop ».' }}</p>
-          <div v-if="!consent && !listening && !sending && !conversation && !editing && analyses.length" class="flex gap-2 overflow-x-auto pb-1">
-            <button v-for="q in analyses" :key="q" class="chip shrink-0 bg-teal-50" :disabled="busy" @click="ask(q)">{{ q }}</button>
-          </div>
-          <div v-if="!consent && !listening && !sending && !conversation && !editing && available.length" class="flex flex-wrap gap-1">
-            <button v-for="key in available" :key="key" class="chip bg-indigo-50" :disabled="busy" @click="ask(labels[key])">{{ labels[key] }}</button>
-          </div>
-          <div v-if="!consent && !listening && !sending && !conversation && !editing" class="flex gap-2 overflow-x-auto pb-1">
-            <button v-if="draft" class="chip shrink-0" :disabled="busy" @click="focusSection('[data-draft]')">Mon brouillon</button>
-            <button v-for="q in questions" :key="q" class="chip shrink-0" :disabled="busy" @click="ask(q)">{{ q }}</button>
-          </div>
+          <details v-if="editing && !consent && !listening && !voiceRecap" class="help text-xs text-indigo-800">
+            <summary>Exemples de correction</summary>
+            <p>{{ action.kind==='habits'?'« Client Mamadou Diop » ou « Ligne 1 quantité trois ».':action.kind==='sale'?'« Finalement mets-en trois », « Quantité ñaar » ou « Remplace Wave par Orange Money ».':action.kind==='expense'?'« Motif transport », « Montant à 5 000 » ou « Mode par Orange Money ».':action.kind==='payment'?'Corrigez le client, le montant ou le mode. Ex. « Montant à 20 000 » ou « Mode par Wave ».':'Ex. « Change la quantité à cinq et applique une remise de dix pour cent », « Ligne deux prix à 5 000 » ou « Client Mamadou Diop ».' }}</p>
+          </details>
           <div v-if="consent" class="rounded-xl bg-indigo-50 p-3 text-xs text-indigo-950">
             <strong>Voix · Français et expressions wolof · 20 secondes</strong>
             <button type="button" class="chip bg-white ml-1" @click="testMicro">Tester mon micro · 3 s sans envoi</button>
             <label class="my-2 flex items-center gap-2"><input type="checkbox" v-model="longPauses">Attendre plus longtemps entre les mots</label>
-            <p class="my-2">SAYTU transmet la voix via Infomaniak à votre serveur Hostinger pour transcription. La dictée est modifiable. En conversation, les questions sont traitées automatiquement et les réponses sont lues à haute voix.</p>
-            <p v-if="voice" class="mb-2">Dites « étape clé » après une procédure numérotée pour une réponse courte si elle est disponible. Le micro se réactive après chaque réponse, jusqu’à six tours. Dites « stop » pour terminer.</p>
-            <p v-else class="mb-2">Une voix française locale est nécessaire pour la conversation.</p>
+            <p class="my-2">Dictée et confirmation vocales envoyées via Infomaniak à Hostinger pour transcription.</p>
+            <p v-if="!editing && voice && !input.trim()" class="mb-2">En conversation, envoi automatique et lecture à voix haute. Le micro se réactive jusqu’à six tours. Dites « stop » pour terminer.</p>
             <button v-if="editing && voiceRecap && !input.trim()" type="button" class="chip bg-teal-800 text-white" @click="approveByVoice">Confirmer vocalement · ouvrir le formulaire</button>
             <button type="button" class="chip bg-white" @click="dictate(false)">Démarrer la dictée</button>
             <button v-if="!editing && voice && !input.trim()" type="button" class="chip bg-white" @click="dictate(true)">Converser</button>
@@ -234,22 +272,18 @@
             <button v-if="listening && !testing" class="chip" @click="finish">Terminer la phrase</button>
             <button v-if="conversation || sending || listening" class="chip text-rose-800" @click="stopVoice">Arrêter</button>
           </div>
-          <form class="flex gap-2" @submit.prevent="!listening && !sending && !conversation && (editing ? correctDraft() : ask(input))">
+          <form v-show="!consent" class="flex gap-2" @submit.prevent="!consent && !listening && !sending && !conversation && (editing ? correctDraft() : ask(input))">
             <button type="button" class="microphone" :class="{ active: listening }" :disabled="busy || input.length >= 500"
-              :aria-label="listening ? 'Annuler la dictée' : editing ? 'Dicter une correction' : 'Dicter une question'" :aria-pressed="listening" @click="microphone">
+              :aria-label="listening ? 'Annuler la dictée' : editing ? 'Dicter une correction' : 'Dicter une question'" :aria-pressed="listening" @click="tools=false; microphone()">
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                 <rect v-if="listening" x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/>
                 <g v-else><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></g>
               </svg>
             </button>
-            <input v-model="input" :aria-label="editing?'Correction':'Votre question'" @input="hint = ''" :disabled="busy || listening || sending || conversation" maxlength="500"  :placeholder="editing?'Dictez ou tapez une correction':'Posez votre question…'" class="min-w-0 flex-1 rounded-xl border p-3">
-            <button class="send" :style="editing ? { width: 'auto', padding: '0 10px', fontSize: '14px' } : null" :disabled="busy || listening || sending || conversation || !input.trim()" :aria-label="editing?'Appliquer la correction':'Poser la question'">{{ editing?'Appliquer':'↑' }}</button>
+            <input v-model="input" @focus="tools=false" :aria-label="editing?'Correction':'Votre question'" @input="hint = ''" :disabled="busy || listening || sending || conversation" maxlength="500"  :placeholder="editing?'Dictez ou tapez une correction':'Posez votre question…'" class="min-w-0 flex-1 rounded-xl border p-3">
+            <button class="send" :style="editing ? { width: 'auto', padding: '0 10px', fontSize: '14px' } : null" :disabled="busy || listening || sending || conversation || !input.trim()" :aria-label="editing?'Appliquer la correction':'Poser la question'"><span v-if="editing">Appliquer</span><ArrowUp v-else :size="20" aria-hidden="true"/></button>
           </form>
           <button v-if="editing && input" type="button" class="chip" :disabled="listening || sending" @click="input='';notice='';hint=''">Effacer la correction</button>
-          <div v-if="!editing" class="flex justify-between gap-2 text-xs text-slate-600">
-            <button class="chip" :disabled="busy" @click="reviewQuestion(input)">Question à SAYTU AI</button>
-            <button :disabled="busy" class="underline" @click="clear">Effacer la discussion</button>
-          </div>
         </footer>
       </section>
     </dialog>
@@ -261,6 +295,8 @@ import { sharedReads, knowledge, citationPrompt, citation, localStep } from './a
 import { voiceCommand } from './voiceCommands.mjs'
 import { useAssistantVoice } from './assistantVoice.mjs'
 import { computed, nextTick, ref, watch } from 'vue'
+import { Sparkles, LayoutGrid, Minimize2, Maximize2, Minus, ArrowUp } from 'lucide-vue-next'
+import { useAssistantWindow } from './assistantWindow.mjs'
 import { useRouter } from 'vue-router'
 import api from '@/services/api'
 import { answer } from './saytuAi.mjs'
@@ -416,17 +452,28 @@ async function refresh() {
   finally { loading.value = false }
 }
 watch(() => props.home, home => { if (home) refresh() }, { immediate: true })
+const tools=ref(false)
+const {visible,expanded,frame,openWindow,closeWindow,expand,startDrag,move,endDrag}=useAssistantWindow(panel)
+function minimize(){
+  stopVoice()
+  closeWindow()
+}
+function toggleTools(){
+  tools.value=!tools.value
+  if(tools.value)thread.value.scrollTop=0
+  else scrollDown()
+}
 function showBrief() {
   show()
+  if(action.value || review.value)return
   briefingOpen.value = true
   focusSection('[data-brief]')
 }
 function show() {
-  briefingOpen.value = false
-  panel.value.showModal()
+  tools.value=false
+  openWindow()
   refresh()
   if(action.value)focusSection('[data-action]')
-  else scrollDown()
 }
 const { testMicro, testing, level, confirmVoice, longPauses, consent, listening, hint, reading, voice, microphone, dictate, read, stopVoice, conversation, sending, finish } = useAssistantVoice(input, busy, action, review, props, ask, history)
 const dialogue=computed(()=>editor.value?.dialogue?.())
@@ -446,6 +493,7 @@ function approveByVoice(){
 }
 
 function clear() {
+  briefingOpen.value=false
   pendingSteps.value=[]
   stopVoice()
   action.value = null
@@ -525,6 +573,7 @@ function failure(e) {
 }
 async function ask(q, spoken=false, previous=context.value) {
   if (!q.trim() || busy.value || review.value) return
+  tools.value=false
   if (!spoken) stopVoice()
   busy.value = true
   notice.value = ''
@@ -671,8 +720,38 @@ async function rewrite() {
 .priority{display:flex;justify-content:space-between;gap:.5rem;width:100%;text-align:left;padding:.6rem .7rem;margin-top:.4rem;border-radius:.7rem;background:#f1f5ff;color:#35368a;font-weight:600;font-size:13px}
 .priority:hover{background:#e6eaff}
 .launcher{position:fixed;right:1.25rem;bottom:calc(1.25rem + env(safe-area-inset-bottom));z-index:35;box-shadow:0 6px 22px #38248040;font-weight:700;border-radius:2rem}
-dialog{margin:0 0 0 auto;width:min(100%,470px);max-width:100%;height:100dvh;max-height:100dvh;padding:0;color:#172554;background:#f4f6fc;font-size:14px}
-dialog::backdrop{background:#10163455}
+dialog{position:fixed;inset:auto;z-index:42;margin:0;max-width:none;max-height:none;padding:0;border:1px solid #dce2f5;border-radius:22px;overflow:hidden;color:#172554;background:#f6f8fe;font-size:14px;box-shadow:0 14px 56px #17255438,0 3px 12px #17255414}
+dialog.expanded{border-radius:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{display:flex;align-items:center;padding:8px 10px 8px 16px;gap:2px;touch-action:none;cursor:grab;user-select:none;flex:none}
+header:active{cursor:grabbing}
+header h2,header button,.send{display:flex;align-items:center;justify-content:center;gap:7px}
+header h2{font-size:15px;font-weight:750;margin-right:auto}
+header button{width:36px;height:38px;border-radius:12px;cursor:pointer;color:white}
+header .tool-trigger{width:auto;padding:0 10px;background:#ffffff20;font-size:12px;font-weight:600}
+header button:hover{background:#ffffff30}
+.thread,.composer{overscroll-behavior:contain;overflow-wrap:anywhere;scrollbar-width:thin}
+.thread{overflow-x:hidden}
+.composer{max-height:48%;flex:none}
+.composer:has(meter),.composer:has(.bg-indigo-50.rounded-xl){max-height:72%}
+.composer input{font-size:16px}
+.composer form{position:sticky;bottom:0;background:white}
+.composer .bg-teal-800{color:white;background:#115e59}
+.help summary{cursor:pointer}
+.help p{padding:6px 0}
+.welcome .chip{min-height:40px}
+.composer .send{flex:none}
+.welcome{display:flex;flex-direction:column;align-items:center;text-align:center;padding:clamp(14px,7dvh,64px) 4px 16px;gap:6px}
+.welcome strong{font-size:19px}
+.welcome p{color:#586685;margin-bottom:12px}
+.star{display:grid;place-items:center;color:#5140b5;background:#e8e8ff;width:50px;height:50px;border-radius:17px;margin-bottom:8px}
+.welcome .chip{background:white;padding:9px 14px}
+#saytu-tools details{border:1px solid #e2e8f0;border-radius:14px;background:white}
+#saytu-tools summary{cursor:pointer;font-weight:650;padding:12px}
+.tool-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:6px;padding:0 10px 10px}
+.tool-list button{font-size:13px;font-weight:550;text-align:left;background:#f1f3ff;color:#403594;border-radius:10px;padding:10px}
+.tool-list button:hover{background:#e4e8ff}
+@media(max-width:365px){header{padding:5px 6px}header h2{font-size:13px}header h2 svg{display:none}.composer{padding:8px}}
+@media(max-height:500px){.welcome{padding:0}.star{display:none}}
 .wrap{display:flex;flex-direction:column;height:100%}
 .card,.question{padding:1rem;border-radius:1rem;white-space:pre-line;overflow-wrap:anywhere;background:white;line-height:1.6}
 .question{background:#e5e6ff;margin:0 0 .6rem 2rem}
