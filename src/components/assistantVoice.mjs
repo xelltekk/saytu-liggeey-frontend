@@ -1,6 +1,7 @@
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import api from '@/services/api'
 import captureUrl from './speechCapture.js?url&no-inline'
+import { unclearSpeech, repeatHint, saleSuggestion } from './speechReview.mjs'
 import { speechBuffer, voiceText } from './assistantAudio.mjs'
 import { normalizeVoice } from './voiceCommands.mjs'
 import { microphoneError } from './voiceDiagnostics.mjs'
@@ -8,6 +9,7 @@ import { microphoneError } from './voiceDiagnostics.mjs'
 export function useAssistantVoice(input, busy, action, review, props, ask, history) {
   const longPauses = ref(false)
   const synth = window.speechSynthesis
+  const lastDictation=ref('')
   const listening = ref(false), consent = ref(false), hint = ref('')
   const reading = shallowRef(null), voice = shallowRef(null)
   const conversation = ref(false), sending = ref(false)
@@ -134,6 +136,15 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
       }
       const text=[s.before,words].filter(Boolean).join(' ')
       if (text.length>500) return stopVoice('Dictée trop longue. Réessayez plus brièvement.')
+      lastDictation.value=text
+      if (!action.value && saleSuggestion(text)) {
+        input.value=text
+        return stopVoice('Avez-vous voulu dire « Vends » ? Vérifiez la dictée avant de continuer.')
+      }
+      if (unclearSpeech(words) || unclearSpeech(text)) {
+        input.value=text
+        return stopVoice(repeatHint)
+      }
       if (!conversation.value) {
         input.value=text
         return stopVoice(action.value?'Relisez la correction puis appuyez sur Appliquer.':'Vérifiez le texte, puis appuyez sur la flèche.')
@@ -183,5 +194,5 @@ export function useAssistantVoice(input, busy, action, review, props, ask, histo
   watch(busy,v=>{ if (v && !session?.answering) stopVoice() },{flush:'sync'})
   onMounted(()=>{ voices(); synth?.addEventListener('voiceschanged',voices); document.addEventListener('visibilitychange',hide); window.addEventListener('pagehide',stopVoice) })
   onBeforeUnmount(()=>{ stopVoice(); synth?.removeEventListener('voiceschanged',voices); document.removeEventListener('visibilitychange',hide); window.removeEventListener('pagehide',stopVoice) })
-  return {testMicro,testing,level,confirmVoice,longPauses,consent,listening,hint,reading,voice,microphone,dictate,read,stopVoice,conversation,sending,finish}
+  return {lastDictation,testMicro,testing,level,confirmVoice,longPauses,consent,listening,hint,reading,voice,microphone,dictate,read,stopVoice,conversation,sending,finish}
 }

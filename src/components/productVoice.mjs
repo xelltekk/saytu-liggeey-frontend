@@ -14,7 +14,9 @@ export function compatibleModels(query, row) {
 
 // Only propose alternatives from this module's authorised catalogue. Never select them.
 export async function productAlternatives(query, load, current) {
-  const term = clean(query).replace(/\b(?:mi kro|my kro|mi cro|mikros?|mycros?)\b/g,'micro')
+  const term = clean(query).replace(/\b(?:mi kros?|my kros?|mi cros?|mikros?|mycros?)\b/g,'micro')
+    .replace(/\bmicros? (?:eux|euh) ?(?=\d{3}\b|(?:un|deux|trois|quatre|cinq|six|sept|huit|neuf) cents?\b)/g,'micro e ')
+    .replace(/\be (\d{3})\b/g,'e$1')
     .replace(/\b(?:cla vie|cla vier|kla vie|klavie|clavie|klaviers?)\b/g,'clavier')
     .replace(/\b(?:imprimente|inprimante|impri mante)\b/g,'imprimante')
     .replace(/\b(?:ordi nateur|ordinater|ordis?)\b/g,'ordinateur')
@@ -34,7 +36,11 @@ export async function productAlternatives(query, load, current) {
     if (!current()) return []
     const rows = await load(search)
     if (!current()) return []
-    const eligible = rows.filter(row=>compatibleModels(term,row))
+    // A bare number can be a model with a dropped letter. Offer every
+    // matching prefix as a choice, without changing explicit references.
+    const incomplete = codes.length===1 && /^\d{3,5}$/.test(codes[0])
+    const eligible = rows.filter(row=>compatibleModels(term,row) ||
+      (incomplete && models(row.libelle).some(code=>/^[a-z]{1,2}\d+$/.test(code) && code.replace(/^[a-z]+/,'')===codes[0])))
     const matches = eligible.filter(row=>{
       const names = clean(row.libelle).split(' ').map(phonetic)
       return words.every(w=>names.includes(phonetic(w)))

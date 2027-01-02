@@ -268,6 +268,7 @@
           </div>
           <div v-if="listening || hint || conversation || sending" class="flex flex-wrap items-center gap-2 text-xs text-indigo-800" role="status">
             <span>{{ hint }}</span>
+            <button v-if="!busy && !editing && !listening && !sending && input===lastDictation && saleSuggestion(input)" type="button" class="chip" @click="input=saleSuggestion(input); lastDictation=''; hint='Vérifiez le produit et la quantité puis appuyez sur la flèche.'">Corriger en « {{ saleSuggestion(input) }} »</button>
             <meter v-if="testing" aria-label="Niveau du micro" min="0" max="100" :value="level"></meter>
             <button v-if="listening && !testing" class="chip" @click="finish">Terminer la phrase</button>
             <button v-if="conversation || sending || listening" class="chip text-rose-800" @click="stopVoice">Arrêter</button>
@@ -280,10 +281,10 @@
                 <g v-else><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></g>
               </svg>
             </button>
-            <input v-model="input" @focus="tools=false" :aria-label="editing?'Correction':'Votre question'" @input="hint = ''" :disabled="busy || listening || sending || conversation" maxlength="500"  :placeholder="editing?'Dictez ou tapez une correction':'Posez votre question…'" class="min-w-0 flex-1 rounded-xl border p-3">
+            <input v-model="input" @focus="tools=false" :aria-label="editing?'Correction':'Votre question'" @input="hint = ''; lastDictation = ''" :disabled="busy || listening || sending || conversation" maxlength="500"  :placeholder="editing?'Dictez ou tapez une correction':'Posez votre question…'" class="min-w-0 flex-1 rounded-xl border p-3">
             <button class="send" :style="editing ? { width: 'auto', padding: '0 10px', fontSize: '14px' } : null" :disabled="busy || listening || sending || conversation || !input.trim()" :aria-label="editing?'Appliquer la correction':'Poser la question'"><span v-if="editing">Appliquer</span><ArrowUp v-else :size="20" aria-hidden="true"/></button>
           </form>
-          <button v-if="editing && input" type="button" class="chip" :disabled="listening || sending" @click="input='';notice='';hint=''">Effacer la correction</button>
+          <button v-if="(editing || input===lastDictation) && input && !conversation" type="button" class="chip" :disabled="listening || sending" @click="input='';notice='';hint=''">{{ editing ? 'Effacer la correction' : 'Effacer la dictée' }}</button>
         </footer>
       </section>
     </dialog>
@@ -294,6 +295,7 @@
 import { requestConfirmation as appConfirm } from '@/composables/useConfirm'
 import { sharedReads, knowledge, citationPrompt, citation, localStep } from './assistantKnowledge.mjs'
 import { voiceCommand } from './voiceCommands.mjs'
+import { unclearSpeech, repeatHint, saleSuggestion } from './speechReview.mjs'
 import { useAssistantVoice } from './assistantVoice.mjs'
 import { computed, nextTick, ref, watch } from 'vue'
 import { Sparkles, LayoutGrid, Minimize2, Maximize2, Minus, ArrowUp } from 'lucide-vue-next'
@@ -344,6 +346,7 @@ function cancelEdit(){
   if(action.value)focusSection('[data-action]')
 }
 function correctDraft(){
+  if (unclearSpeech(input.value)) { hint.value=repeatHint; return }
   if(busy.value || listening.value || sending.value || consent.value || !editing.value)return
   const response=dialogueAnswer(input.value,dialogueGuide.value)
   if(!response || !editor.value?.correct(response)){
@@ -476,7 +479,7 @@ function show() {
   refresh()
   if(action.value)focusSection('[data-action]')
 }
-const { testMicro, testing, level, confirmVoice, longPauses, consent, listening, hint, reading, voice, microphone, dictate, read, stopVoice, conversation, sending, finish } = useAssistantVoice(input, busy, action, review, props, ask, history)
+const { lastDictation, testMicro, testing, level, confirmVoice, longPauses, consent, listening, hint, reading, voice, microphone, dictate, read, stopVoice, conversation, sending, finish } = useAssistantVoice(input, busy, action, review, props, ask, history)
 const dialogue=computed(()=>editor.value?.dialogue?.())
 const dialogueGuide=computed(()=>dialogue.value?guidance(dialogue.value):{})
 const voiceRecap=computed(()=>recap(dialogue.value?.kind,dialogue.value?.draft))
@@ -578,6 +581,9 @@ async function ask(q, spoken=false, previous=context.value) {
   if (!q.trim() || busy.value || review.value) return
   tools.value=false
   if (!spoken) stopVoice()
+  const dictated=spoken || q.trim()===lastDictation.value
+  if (dictated && saleSuggestion(q)) { stopVoice('Corrigez la commande avant de poursuivre.'); return }
+  if (dictated && unclearSpeech(q)) { stopVoice(repeatHint); return }
   busy.value = true
   notice.value = ''
   try {
@@ -626,6 +632,11 @@ async function ask(q, spoken=false, previous=context.value) {
       brief.value = result.brief
       stats.value = result.brief.stats
       delete result.brief
+    }
+    if (result.review && dictated) {
+      input.value=q
+      stopVoice('Commande vocale non reconnue. Corrigez la dictée ou choisissez « Question à SAYTU AI » dans Outils.')
+      return
     }
     if (result.review) return reviewQuestion(q)
     if (result.draft && !await openDraft(result.topic,result.reference)) return

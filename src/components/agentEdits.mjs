@@ -46,8 +46,8 @@ export function suggestionsFor(term,records,product){
 }
 
 export const modes={wave:'Wave',orange_money:'Orange Money',free_money:'Free Money',especes:'Espèces',virement:'Virement',cheque:'Chèque',carte_bancaire:'Carte bancaire'}
-const normalMode=s=>plain(s).replace(/^(?:ouaive|weave|waive|w[èe]ve)$/,'wave')
-  .replace(/^orange[, -]+(?:monnaie|monney|money)$/,'orange money').replace(/^free[, -]+(?:monnaie|monney|money)$/,'free money')
+const normalMode=s=>plain(s).replace(/^(?:ouaive|weave|waive|weve|weiv|ouaiv|oueiv|oueive|oueyve|oueyeve)$/,'wave')
+  .replace(/^orange[, -]+(?:monnaie|monney|money|moni)$/,'orange money').replace(/^free[, -]+(?:monnaie|monney|money|moni)$/,'free money')
   .replace(/^om$/,'orange money')
 const modeOf=s=>({wave:'wave','orange money':'orange_money','free money':'free_money',espece:'especes',especes:'especes',cash:'especes',liquide:'especes',virement:'virement',cheque:'cheque','carte bancaire':'carte_bancaire'})[normalMode(s)]
 const clean=s=>s.trim().replace(/[.!?]+$/,'').trim()
@@ -60,11 +60,11 @@ export function money(s){
 
 export function splitMode(text){
   // Ambiguous sounds like "week" and competing payment methods require manual selection.
-  const matches=[...text.matchAll(/(?:^|[, ]+)(?:par|via|en|avec|sur|ci)\s+(wave|weave|waive|ouaive|w[èe]ve|orange[, -]+(?:money|monney|monnaie)|om|free[, -]+(?:money|monney|monnaie)|esp[eè]ces?|cash|liquide|virement|ch[eè]que|carte bancaire)(?=\s|[,.]|$)/gi)]
+  const matches=[...text.matchAll(/(?:^|[, ]+)(?:(?:avec )?(?:paiement|pay[eé]e?s?)\s+)?(?:par|via|en|avec|sur|ci)\s+(wave|weave|waive|ouaive|w[èe]ve|w[èe]iv|ouaiv|ou[èée]ive?|ou[èée]ye?ve|orange[, -]+(?:money|monney|monnaie|moni)|om|free[, -]+(?:money|monney|monnaie|moni)|esp[eè]ces?|cash|liquide|virement|ch[eè]que|carte bancaire)(?=\s|[,.]|$)/gi)]
   if(matches.length!==1)return {body:text,mode:''}
   const m=matches[0]
   const body=text.replace(m[0],' ').replace(/\s+/g,' ').trim().replace(/,$/,'')
-  if(/\b(?:wave|weave|orange money|cash|ou|via|par)\b/i.test(body))return {body:text,mode:''}
+  if(/\b(?:wave|weave|waive|orange[ -]+mon\w+|free[ -]+mon\w+|cash|ou|via|par|esp[eè]ces?)\b/i.test(body))return {body:text,mode:''}
   return {body,mode:modeOf(m[1])}
 }
 

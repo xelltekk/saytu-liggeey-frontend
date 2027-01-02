@@ -13,7 +13,7 @@ function component(name,props,api,expose,confirm=()=>false){
   const code=readFileSync(new URL('../src/components/'+name+'.vue',import.meta.url),'utf8')
     .split('<script setup>')[1].split('</script>')[0].replace(/^import .*$/gm,'')
   const ctx={...vue,...retail,...memory,...edits,...actions,...commercial,AbortController,api,
-    defineProps:()=>props,defineEmits:()=>()=>{},defineExpose(){},onMounted(){},window:{confirm}}
+    defineProps:()=>props,defineEmits:()=>()=>{},defineExpose(){},onMounted(){},appConfirm:async message=>confirm(message)}
   vm.runInNewContext(code+';this.view={'+expose+'}',ctx)
   return ctx.view
 }

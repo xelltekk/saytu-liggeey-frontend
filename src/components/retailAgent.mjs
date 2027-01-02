@@ -1,17 +1,18 @@
 import { amount } from './commercialAgent.mjs'
 import { correction, money, modes, splitMode } from './agentEdits.mjs'
 
-const units={'benn':1,'ñaar':2,'niaar':2,'ñett':3,'ñatt':3,'nett':3,'ñeent':4,'ñent':4,'juróom':5,'juroom':5,'fukk':10}
+const units={'benn':1,'ñaar':2,'niaar':2,'niar':2,'ñett':3,'ñatt':3,'nett':3,'niett':3,'niatt':3,'ñeent':4,'ñent':4,'nieent':4,'juróom':5,'juroom':5,'fukk':10}
 function quantity(s){
   return Object.hasOwn(units,s.toLowerCase())?units[s.toLowerCase()]:amount(s)
 }
 
 export function retailRequest(text){
   const q=text.trim().replace(/^(?:saytu|saytou|saïtu)[, ]+/i,'').replace(/[.!?]+$/,'').trim()
-  const sale=q.match(/^(?:(?:(?:pr[eé]pare[rz]?|enregistre|fais) (?:une |la )?)?vente? (?:en |à la )?(?:caisse|case)(?: de)?|vends?(?: en caisse)?|jaay|jay)\b[, ]*/i)
+  const sale=q.match(/^(?:(?:(?:pr[eé]pare[rz]?|enregistre|fais) (?:une |la )?)?vente? (?:en |à la )?(?:caisse|case)(?: de)?|vends?(?: en caisse)?|jaay|jay|djaay)\b[, ]*/i)
   const expense=q.match(/^(?:(?:pr[eé]pare[rz]?|enregistre|angistre|ajoute|note|saisis)[, ]+(?:une |la )?)?d[eé]pense(?: de)?\b[, ]*/i)
   if(!sale&&!expense)return
-  const {body,mode}=splitMode(q.slice((sale||expense)[0].length))
+  const {body,mode}=splitMode(q.slice((sale||expense)[0].length)
+    .replace(/^(ñaar|niaar|ñett|ñeent|benn),\s+([\p{L} -]+),\s+(?:ci|si),?\s+(wave|orange money|free money)$/iu,'$1 $2 ci $3'))
   const draft={kind:sale?'sale':'expense',mode,transcript:text,term:'',value:''}
   if(/\b(?:puis|confirme|valide|annule|remise|demain|hier)\b|[;%]/i.test(body))return {...draft,mode:''}
   if(expense){
@@ -21,7 +22,7 @@ export function retailRequest(text){
     if(parts)draft.term=parts[2].replace(/^(?:la |le |les |l['’])/i,'').trim()
   }else{
     if(/\s(?:et|plus|à|pour)\s/i.test(body))return draft
-    const words=body.split(/\s+/)
+    const words=body.replace(/,\s*$/,'').split(/\s+/)
     for(let i=Math.min(words.length-1,8);i>0;i--){
       const n=quantity(words.slice(0,i).join(' '))
       if(Number.isSafeInteger(n)&&n>0){

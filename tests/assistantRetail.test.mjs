@@ -60,7 +60,7 @@ async function simulateSale({ok=true,stock=4,price=7500,id=10,fail=false,existin
     creerEncaissement:(montant,mode_paiement)=>({montant,mode_paiement}),
     ajouterAuPanier:p=>ctx.panier.value.push({produit_id:p.id,libelle:p.libelle,reference:p.reference,prix_ht:7500,prix_ttc:7500}),
     toast:{success(){},error:e=>errors.push(e)},hardwareConfig:{},afficherTicket(){},viderPanier(){ctx.panier.value=[]},
-    reinitialiserEncaissements(){},loadCaisse:async()=>{},window:{confirm:s=>{dialogs.push(s);return ok}},
+    reinitialiserEncaissements(){},loadCaisse:async()=>{},appConfirm:async s=>{dialogs.push(s);return ok},
     api:{get:async url=>({data:url==='/caisse/active'?{session:{id,reference:'POS'}}:
       [ctx.agentSession.value?{...item,stock_disponible:stock,prix_vente_ht:price}:item]}),
       post:async(url,data)=>{posts.push([url,data]);if(fail)throw Error('timeout');return {data:{ticket:{numero:'T'}}}}}}
@@ -101,7 +101,7 @@ test('Dépense annulée, en attente, validée et coupure réseau',async()=>{
       auth:{user:{}},isEdit:ref(false),categories:ref({transport:'Transport'}),comptesTresorerie:ref([]),sessionsOuvertes:ref([]),
       canValidate:ref(scenario==='validate'),errors:{},notifications:{fetchBadges(){}},emit(){},toast:{success(){},error(){}},
       api:{post:async(url,p)=>{posts.push([url,p]);if(scenario==='timeout')throw Error();return {data:{}}}},
-      window:{confirm:s=>{dialogs.push(s);return scenario!=='cancel'}}}
+      appConfirm:async s=>{dialogs.push(s);return scenario!=='cancel'}}
     vm.runInNewContext(expense.slice(expense.indexOf('async function saveDepense'),expense.indexOf('async function decideDepense')),ctx)
     await Promise.all([ctx.saveDepense(),ctx.saveDepense()])
     if(posts.length)await ctx.saveDepense()

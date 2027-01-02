@@ -42,7 +42,7 @@ async function simulate({confirm=true,fresh=f,allowed=true,fail=false}={}){
     facture:{value:f},fromAgent:true,agentToken:'abc',agentPayment:d,activeTab:{value:'paiements'},
     encaissementForm:{montant:50000,mode_paiement:'wave',date_paiement:'2026-12-20'},
     route:{name:'facture-detail',query:{assistantDraft:'abc'},params:{id:42}},
-    window:{confirm:q=>{questions.push(q);return confirm}},toast:{success(){},error:e=>errors.push(e)},toastError:e=>errors.push(e),loadAll:async()=>{},
+    appConfirm:async q=>{questions.push(q);return confirm},toast:{success(){},error:e=>errors.push(e)},toastError:e=>errors.push(e),loadAll:async()=>{},
     api:{get:async()=>({data:fresh}),post:async(url,p)=>{posts.push([url,p]);if(fail)throw Error('timeout');return {data:{}}}}}
   vm.runInNewContext(fn,ctx)
   await Promise.all([ctx.handleEncaisser(),ctx.handleEncaisser()])
